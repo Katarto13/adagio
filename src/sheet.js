@@ -39,7 +39,7 @@ const settings = (look) => {
  * score.js's `readMidi`, whose notes' `tick` then says where each is in the
  * score), `mark` (sets `guitar` on those notes, for the instruments with
  * strings, and `hand` from a piano's two staves, the upper one the right
- * hand), `players` (the tracks of each kind, two at most) and what
+ * hand), `place` (where one of those notes is written), `players` (the tracks of each kind, two at most) and what
  * `showSheet` draws, `tracks` among it. Strings are drawn in tablature.
  * @param {Uint8Array} bytes
  * @param {number} [division] for a score made from a MIDI file (engrave.js):
@@ -51,6 +51,9 @@ export function readSheet(bytes, division = 0) {
   const handler = new alphaTab.midi.AlphaSynthMidiFileHandler(file, true);
   const made = new alphaTab.midi.MidiFileGenerator(score, null, handler);
   made.generate();
+  // Whole ticks: written as they are, a tuplet's parts of a tick are cut at every note, and the
+  // song falls behind its score.
+  for (const track of file.tracks) for (const event of track.events) event.tick = Math.round(event.tick);
   const strings = score.tracks.filter((t) => t.staves.some((s) => s.isStringed));
   const others = score.tracks.filter((t) => !strings.includes(t) && !t.staves.some((s) => s.isPercussion));
   for (const track of strings)
@@ -59,28 +62,40 @@ export function readSheet(bytes, division = 0) {
       staff.showStandardNotation = false;
     }
   const players = { piano: others.slice(0, 2).map((t) => t.index), tab: strings.slice(0, 2).map((t) => t.index) };
-  // Where each note is written, for one piano on two staves.
-  const staves = new Map();
-  if (others.length === 1 && others[0].staves.length === 2) {
-    others[0].staves.forEach((staff, s) => {
-      for (const bar of staff.bars) for (const voice of bar.voices) for (const beat of voice.beats) for (const note of beat.notes) staves.set(`${beat.absolutePlaybackStart}:${note.realValue}`, s);
-    });
-  }
+  // Where each note struck is written, but for the strings: by its tick, each time its bar is
+  // played, and its pitch.
+  const places = new Map();
+  for (const { start, masterBar } of made.tickLookup.masterBars)
+    for (const staff of others.flatMap((t) => t.staves))
+      for (const voice of staff.bars[masterBar.index].voices)
+        for (const beat of voice.beats)
+          for (const note of beat.notes) {
+            if (note.isTieDestination) continue;
+            const at = `${Math.round(start + beat.playbackStart)}:${note.realValue}`;
+            places.set(at, [...(places.get(at) ?? []), note]);
+          }
+  const staffNo = (note) => note.beat.voice.bar.staff.index;
+  const onePiano = others.length === 1 && others[0].staves.length === 2;
   const shift = handler.tickShift;
   const plucked = new Set(strings.flatMap((t) => [t.playbackInfo.primaryChannel, t.playbackInfo.secondaryChannel]));
   const mark = (notes) => {
     for (const n of notes) n.guitar = plucked.has(n.channel);
     const mine = notes.filter((n) => !n.guitar);
-    const found = mine.map((n) => staves.get(`${n.tick - shift}:${n.pitch}`));
-    if (found.includes(undefined)) return; // repeats, ornaments: not told apart
-    mine.forEach((n, i) => (n.hand = found[i] ? "L" : "R"));
+    const found = mine.map((n) => places.get(`${n.tick - shift}:${n.pitch}`)?.at(-1));
+    if (!onePiano || found.includes(undefined)) return; // ornaments: not told apart
+    mine.forEach((n, i) => (n.hand = staffNo(found[i]) ? "L" : "R"));
   };
   // alphaTab counts 960 ticks in a quarter note. The notes of a score made
   // from a MIDI file were moved onto the grid: up to half a step each.
   const scale = division ? 960 / division : 1;
   const slack = division ? division / 8 : 0;
   const tracks = [...others, ...strings].slice(0, 2).map((t) => t.index);
-  return { score, players, tracks, midi: file.toBinary(), lookup: made.tickLookup, shift, scale, slack, mark };
+  // The note written for a note of the MIDI file, by the pitch it has there; undefined where none is (an ornament's).
+  const place = ({ tick, hand }, pitch) => {
+    const found = places.get(`${division ? Math.round((tick * scale) / 240) * 240 : tick - shift}:${pitch}`);
+    return (onePiano && found?.find((note) => staffNo(note) === (hand === "L" ? 1 : 0))) || found?.[0];
+  };
+  return { score, players, tracks, midi: file.toBinary(), lookup: made.tickLookup, shift, scale, slack, mark, place };
 }
 
 const written = new WeakMap(); // each score moved: { by, keys, notes, staves }, what its file says and how far it is moved now

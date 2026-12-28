@@ -13,3 +13,4 @@
 - `viewOf(paper, part)`: the file's own staves when it has them, else the notes written by `engrave` for that part, with a fingering from `src/frets.js`. Strings are drawn in tablature only.
 - A note's `guitar` comes from the MIDI program (24 to 31), or for a score file from alphaTab's stringed tracks by channel (`mark`), whose program can be a piano's.
 - `alignScore` ends a note when its key is struck again by the same instrument only: piano and guitar share pitches.
+- `readSheet` rounds the ticks of alphaTab's MIDI file before writing it: alphaTab cuts a tuplet's parts of a tick at every note, and the song would fall behind its score. `place` finds a played note on the sheet by its tick, repeats included; ornaments aren't found, and one is enough to have the hands guessed.

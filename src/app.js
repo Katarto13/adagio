@@ -472,11 +472,13 @@ function viewOf(paper, part) {
   if (views[part] !== undefined) return views[part];
   if (file && (part === "both" || file.players[part].length)) return (views[part] = { ...file, tracks: part === "both" ? [file.players.piano[0], file.players.tab[0]] : file.players[part] });
   const notes = own === "both" && part !== "both" ? source.notes.filter((n) => !!n.guitar === (part === "tab")) : source.notes;
-  const xml = engrave(notes, source.division, source.meters, source.bpm, part);
+  // As MusicXML, moved by so many semitones.
+  const written = (by) => engrave(by ? notes.map((n) => ({ ...n, pitch: n.pitch + by })).filter((n) => n.pitch >= 0) : notes, source.division, source.meters, source.bpm, part);
+  const xml = written(0);
   views[part] = null;
   if (xml)
     try {
-      views[part] = { ...sheets.readSheet(new TextEncoder().encode(xml), source.division), xml };
+      views[part] = { ...sheets.readSheet(new TextEncoder().encode(xml), source.division), written };
     } catch (error) {
       console.warn(error); // no sheet: the notes are still shown
     }
@@ -2782,9 +2784,9 @@ function renderNotes() {
 // key than its recording's, by what it was moved to match it.
 function renderSheet() {
   if (!sheetOn()) return sheets?.hideSheet();
-  const by = (st.followPitch ? Math.round(semitones()) : 0) + placedBy();
-  sheets.showSheet($("sheet"), page(), (tick) => seek((st.all.find((n) => n.tick >= tick) ?? st.all.at(-1)).start), colors, by, fingering()?.written);
+  sheets.showSheet($("sheet"), page(), (tick) => seek((st.all.find((n) => n.tick >= tick) ?? st.all.at(-1)).start), colors, sheetShift(), fingering()?.written);
 }
+const sheetShift = () => (st.followPitch ? Math.round(semitones()) : 0) + placedBy();
 const placedBy = () => (st.score && st.placed && !st.placed.poor ? st.placed.shift : 0);
 // How far the note finder has got, on its bar.
 function showProgress() {
@@ -2981,7 +2983,7 @@ function moreMenu(view = "main") {
           navigator.requestMIDIAccess ? `<button class="sw" role="switch" data-act="keysIn" aria-checked="${st.keysIn}" title="Play along on a MIDI keyboard: its keys light up here and sound as a grand piano${st.keysIn ? `. ${text(keysState())}` : ""}"><span>MIDI keyboard${keys ? `<br><small class="ver">${text(keys)}</small>` : ""}</span><i></i></button>` : "",
           `<h3>Save</h3>`,
           st.notes.length ? `<button data-act="midi">Notes, as MIDI</button>` : "",
-          page()?.xml ? `<button data-act="xml">Sheet, as MusicXML</button>` : "",
+          page()?.written ? `<button data-act="xml">Sheet, as MusicXML</button>` : "",
           songsKept().length ? `<button data-act="export" title="The marks, loops and settings of all your songs in one file, without the songs">Marks of all songs, as JSON</button>` : "",
           `<button data-act="import" title="From a file saved here or on another computer: they replace the ones you have">Import marks\u2026</button>`,
           `<hr><div class="line">Theme <div>${["system", "light", "dark"].map((id) => `<button data-look="${id}" aria-pressed="${(document.documentElement.dataset.theme ?? "system") === id}">${id[0].toUpperCase() + id.slice(1)}</button>`).join("")}</div></div>`,
@@ -3003,7 +3005,7 @@ function moreMenu(view = "main") {
     if (d.act === "export") return closePop(), exportSongs();
     if (d.act === "import") return closePop(), pick(".json");
     if (d.act === "midi") return closePop(), saveMidi();
-    if (d.act === "xml") return closePop(), saveFile(`${(st.score?.name ?? st.name).replace(/\.[^.]+$/, "")}.musicxml`, new TextEncoder().encode(page().xml), "application/vnd.recordare.musicxml+xml");
+    if (d.act === "xml") return closePop(), saveFile(`${(st.score?.name ?? st.name).replace(/\.[^.]+$/, "")}.musicxml`, new TextEncoder().encode(page().written(sheetShift())), "application/vnd.recordare.musicxml+xml");
     if (d.act === "clearLoop") (st.loop = { a: null, b: null, on: false }), retune();
     if (d.act === "clearMarks") setMarks([]);
     setTimeout(() => moreMenu(view)); // stays open, showing the change

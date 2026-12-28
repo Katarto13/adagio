@@ -212,7 +212,7 @@ const st = {
   wave: store.get("wave", true), // the waveform is shown (the whole-song strip always is)
   page: null, // a song made from a score file: the score read (sheet.js); a recording's is in `score`
   followPitch: store.get("followPitch", true),
-  fingering: store.get("fingering", false), // a piano's fingers are shown, on the sheet and the keys pressed
+  fingering: store.get("fingering", true), // a piano's fingers are shown, on the sheet and the keys pressed
   level: store.get("level", "normal"),
   metro: { on: false, bpm: store.get("bpm", 120), beats: store.get("beats", 4), accent: store.get("accent", true), clicks: [], last: 0, beat: 0, taps: [] }, // `clicks`: the ones scheduled; `last`: the time of the latest; `beat`: the free click's count,
 };
@@ -2316,7 +2316,7 @@ $("source").addEventListener("click", (e) => e.target.dataset.source && setSourc
 // a recording. { notes: by note, written: by the note of the sheet }, or null.
 let fingered = {};
 function fingering() {
-  if (!st.fingering || !hasFingers()) return null;
+  if (!st.fingering || !hasHands()) return null;
   const { all } = st;
   const shift = st.followPitch ? Math.round(semitones()) : 0;
   const sheet = page();
@@ -2334,8 +2334,6 @@ function fingering() {
   }
   return (fingered = { all, sheet, shift, notes, written });
 }
-const hasFingers = () => hasHands() && partOf(st.own) === "piano";
-
 // One hand alone, or both: the other hand's notes aren't shown and, where
 // the notes are the sound, aren't heard.
 const hasHands = () => (st.midi || !!(st.score && st.placed)) && partOf(st.own) !== "tab";
@@ -2908,7 +2906,7 @@ function moreMenu(view = "main") {
           `<h3>View</h3>`,
           shows("roll") ? `<div class="line">Roll <div><button data-roll="v" title="Keys on the left, time across" aria-pressed="${st.rollDir === "v"}">Sideways</button><button data-roll="h" title="Notes fall onto the keys" aria-pressed="${st.rollDir === "h"}">Falling</button></div></div>` : "",
           hasHands() ? `<div class="line">Hands <div>${[["both", "Both"], ["L", "Left"], ["R", "Right"]].map(([id, label]) => `<button data-hands="${id}" aria-pressed="${st.hands === id}">${label}</button>`).join("")}</div></div>` : "",
-          hasFingers() ? `<button class="sw" role="switch" data-act="fingering" aria-checked="${st.fingering}" title="Which finger plays each note, 1 the thumb: a suggestion, where the score has none"><span>Fingering</span><i></i></button>` : "",
+          hasHands() ? `<button class="sw" role="switch" data-act="fingering" aria-checked="${st.fingering}" title="Which finger plays each note, 1 the thumb: a suggestion, where the score has none"><span>Fingering</span><i></i></button>` : "",
           // How many notes to find: only where they are heard, not read from a file.
           st.score || st.midi ? "" : `<label class="line sense" title="How readily notes are found in the recording">Note sensitivity <span><small>${LEVELS.find((l) => l.id === st.level).label}</small><input type="range" class="dots" min="0" max="${LEVELS.length - 1}" step="1" value="${LEVELS.findIndex((l) => l.id === st.level)}"></span></label>`,
           loopTags(xAt).length || st.marks.length ? `<h3>Loop and marks</h3>` : "",

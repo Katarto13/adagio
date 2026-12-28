@@ -192,6 +192,8 @@ export function fitGrid(notes, bpm) {
   const length = notes.at(-1).start - first;
   if (!(length > 0)) return null;
   const some = notes.length > SAMPLE ? Array.from({ length: SAMPLE }, (_, i) => notes[Math.floor((i * notes.length) / SAMPLE)]) : notes;
+  const times = Float64Array.from(some, (n) => n.start - first);
+  const [cos, sin, turnX, turnY] = Array.from({ length: 4 }, () => new Float64Array(times.length));
   let best = { share: 0 };
   for (const base of [bpm, bpm * 2]) {
     // Tempos close enough that the grid slips a tenth of a step at most between two of them.
@@ -199,13 +201,24 @@ export function fitGrid(notes, bpm) {
     let most = -1;
     let step = 0;
     let offset = 0;
+    const turnOf = (i) => (2 * Math.PI * base * (1 - SEARCH + (2 * SEARCH * i) / Math.max(1, tries - 1)) * UNITS) / 60;
+    // Each note's place on the grid's circle, turned by the same angle from one tempo to the
+    // next: far cheaper than a sine and a cosine each time.
+    times.forEach((t, k) => {
+      [cos[k], sin[k]] = [Math.cos(turnOf(0) * t), Math.sin(turnOf(0) * t)];
+      [turnX[k], turnY[k]] = [Math.cos((turnOf(1) - turnOf(0)) * t), Math.sin((turnOf(1) - turnOf(0)) * t)];
+    });
     for (let i = 0; i < tries; i++) {
-      const turn = (2 * Math.PI * base * (1 - SEARCH + (2 * SEARCH * i) / Math.max(1, tries - 1)) * UNITS) / 60;
+      const turn = turnOf(i);
       let x = 0;
       let y = 0;
-      for (const n of some) {
-        x += Math.cos(turn * (n.start - first));
-        y += Math.sin(turn * (n.start - first));
+      for (let k = 0; k < times.length; k++) {
+        const c = cos[k];
+        const s = sin[k];
+        x += c;
+        y += s;
+        cos[k] = c * turnX[k] - s * turnY[k];
+        sin[k] = s * turnX[k] + c * turnY[k];
       }
       if (x * x + y * y > most) [most, step, offset] = [x * x + y * y, (2 * Math.PI) / turn, first + Math.atan2(y, x) / turn];
     }

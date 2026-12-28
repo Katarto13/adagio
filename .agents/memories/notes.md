@@ -6,3 +6,6 @@
 - `poor` ("Poor match"): the share of notes heard can't tell, another song in the same key reaches 85 %; the score must also fit better than played backwards. The companion's own notes, bars and tempo are then shown (user ruling).
 - `st.all` (every note) and `st.notes` (shown) stay sorted by start: `findNote` and `noteAt` rely on it.
 - Tempo order: user's (`st.bpmMine`), file's, placed score's (`placedTempo`), heard (`tempoOf`); a MIDI file played in with no tempo (`untimed`: 120, notes off its ticks' grid) counts as heard, by its notes (`tempoPlayed`); only a heard tempo is folded into 50 to 200 (`heardTempo`), a written or placed one is taken as it is.
+- Hands the file doesn't give (`giveHands`, and the notes heard): `src/hands.js` guesses at once, then for a piano's notes `readHands` has them read by Orfeo's rules and trained model (`src/hands-worker.js`); where that can't load, the guess stays (user ruling).
+- `src/hands-rules.js`, `src/hands-model.js` and `vendor/orfeo-hands.js` are ports of Orfeo's (GPL-3.0-or-later): keep their notices and the list of changes. They give the very hands of Orfeo's TypeScript; the model was trained on those rules' answers, so changing a number in either makes it worse without an error.
+- The model needs the notes sorted by start, then pitch.

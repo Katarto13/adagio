@@ -52,6 +52,7 @@ Built on:
 - [Signalsmith Stretch](https://signalsmith-audio.co.uk/code/stretch/) (MIT): speed and pitch
 - [Basic Pitch](https://github.com/spotify/basic-pitch) by Spotify (Apache 2.0): finding the notes
 - [ONNX Runtime Web](https://onnxruntime.ai) (MIT): running the model
+- [Orfeo](https://github.com/Squarebow/Orfeo) by SquareBow (GPL 3.0 or later): telling the left hand from the right, trained on scores of [PDMX](https://doi.org/10.5281/zenodo.15571083) by Phillip Long, Zachary Novack, Taylor Berg-Kirkpatrick and Julian McAuley ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/))
 - [alphaTab](https://alphatab.net) (MPL 2.0): sheet music and tablature
 - [Bravura](https://github.com/steinbergmedia/bravura), Copyright (c) Steinberg Media Technologies GmbH (SIL OFL 1.1): the music font
 - [Libre Bodoni](https://github.com/impallari/Libre-Bodoni) by Pablo Impallari and Rodrigo Fuenzalida (SIL OFL 1.1): the lettering

@@ -483,7 +483,7 @@ async function companion(raw, name) {
   let read = SHEET.test(name) ? (await loadSheets()).readSheet(raw) : null;
   const { notes, bars, division, meters, bpm } = readMidi(read ? read.midi : raw);
   read?.mark(notes);
-  giveHands(notes);
+  await giveHands(notes);
   if (read) return { notes, bars, page: { source: { notes, division, meters, bpm }, own: ownOf(notes), views: {}, file: read }, division, bpm, fit: null };
   // A MIDI file on the grid is written out as a score, to show as one; one
   // played in, when it keeps a steady beat all the same.
@@ -494,11 +494,43 @@ async function companion(raw, name) {
   const page = await pageOf(notes, division, meters, bpm);
   return page ? { notes, bars, page, division, bpm, fit: null } : { notes, bars, division, bpm, ...(await steady(notes, [bpm])) };
 }
-// Which hand plays each note, where the file doesn't say: a guess. (A guitar
-// beside a piano has none.)
-function giveHands(notes) {
-  const mine = ownOf(notes) === "both" ? notes.filter((n) => !n.guitar) : notes;
-  if (!handsFromTracks(mine) && !mine.every((n) => n.hand)) assignHands(mine);
+// Which hand plays each note, where the file doesn't say: a guess, and for a
+// piano's notes a better one. (A guitar beside a piano has none.)
+async function giveHands(notes) {
+  const own = ownOf(notes);
+  const mine = own === "both" ? notes.filter((n) => !n.guitar) : notes;
+  if (handsFromTracks(mine) || mine.every((n) => n.hand)) return;
+  assignHands(mine);
+  if (own !== "tab") await readHands(mine);
+}
+// The hands of a piano's notes as the trained model reads them (hands-worker.js, loaded
+// with the first notes that need it). Where it can't be loaded they stay as they are.
+let handReader = null;
+let handsAsked = 0;
+function readHands(notes) {
+  const id = ++handsAsked;
+  const reader = (handReader ??= new Worker(new URL("./hands-worker.js", import.meta.url), { type: "module" }));
+  return new Promise((done) => {
+    const answered = ({ data }) => {
+      if (data.id !== id) return;
+      notes.forEach((n, i) => (n.hand = data.hands[i]));
+      end();
+    };
+    const failed = (e) => {
+      console.warn(e.message ?? "hands-worker.js couldn't be loaded");
+      reader.terminate();
+      if (handReader === reader) handReader = null; // the next notes try again
+      end();
+    };
+    const end = () => {
+      reader.removeEventListener("message", answered);
+      reader.removeEventListener("error", failed);
+      done();
+    };
+    reader.addEventListener("message", answered);
+    reader.addEventListener("error", failed);
+    reader.postMessage({ id, notes: notes.map(({ start, end, pitch }) => ({ start, end, pitch })) });
+  });
 }
 // Notes on a grid written as a score, to draw: null when they aren't on it.
 async function pageOf(notes, division, meters, bpm) {
@@ -2165,17 +2197,17 @@ async function findNotes() {
     st.bars = own ? own.bars : data.score?.bars ?? [];
     if (!data.score) st.hands = "both";
     st.page = st.fit = null; // the notes heard change: their sheet is written again
-    // A companion's notes have their hands already; the ones heard, a guess.
+    // A companion's notes have their hands already; the ones heard, a guess, then a better one.
     setNotes(own ? own.notes : data.score ? data.notes : assignHands(data.notes));
     st.notesState = data.complete ? "found" : "finding";
     if (st.source === "midi") data.score ? loadSound() : setSource("song"); // other notes, another sound
     // The tempo: as the score is played here, else as heard.
     if (data.complete) setBpm(own ? own.bpm : (data.score && st.score && placedTempo()) || heardTempo(data.tempo), true);
-    if (data.complete && !st.score) writeHeard();
     fitRoll();
     renderNotes();
     draw();
     tour.refresh();
+    if (!data.score) betterHands(data.notes, data.complete);
   };
   mine.onerror = (e) => {
     st.notesState = "error";
@@ -2188,6 +2220,16 @@ async function findNotes() {
   // A song heard before has its notes kept: no need to hear it again.
   if (st.hash) mine.postMessage({ type: "recall", hash: st.hash, length: len, options: levelOptions() });
   else await hear();
+}
+
+// The hands of the notes heard, read by the model once the notes are shown; then, with all
+// of them there, their sheet, which has a staff for each hand.
+async function betterHands(notes, complete) {
+  await readHands(notes);
+  if (st.all !== notes) return; // other notes came meanwhile
+  showHands();
+  draw();
+  if (complete) writeHeard();
 }
 
 // The notes heard, written as a score when they keep a steady beat: at the

@@ -193,23 +193,26 @@ function thin(svg) {
   return uprights.get(svg);
 }
 /**
- * Colours the stems of a beat's notes: alphaTab draws them outside the beat's
+ * Colours the stems of the beats sounding: alphaTab draws them outside the beat's
  * group, so they are found by place, on a head's side and reaching it.
  */
-function lightStems(id, colour) {
-  for (const g of shown.el.querySelectorAll(`g.b${id}`)) {
-    const heads = [...g.children].map((head) => /translate\(([-\d.]+)[ ,]+([-\d.]+)/.exec(head.getAttribute("transform") ?? "")).filter(Boolean);
-    for (const r of thin(g.ownerSVGElement))
-      if (heads.some(([, x, y]) => r.x > +x - 1 && r.x < +x + 13 && +y > r.y - 4 && +y < r.y + r.h + 4)) {
-        r.el.style.fill = colour;
-        shown.stems.push(r.el);
-      }
-  }
+function lightStems() {
+  for (const stem of shown.stems) stem.style.fill = "";
+  shown.stems = [];
+  for (const [id, colour] of shown.sounding)
+    for (const g of shown.el.querySelectorAll(`g.b${id}`)) {
+      const heads = [...g.children].map((head) => /translate\(([-\d.]+)[ ,]+([-\d.]+)/.exec(head.getAttribute("transform") ?? "")).filter(Boolean);
+      for (const r of thin(g.ownerSVGElement))
+        if (heads.some(([, x, y]) => r.x > +x - 1 && r.x < +x + 13 && +y > r.y - 4 && +y < r.y + r.h + 4)) {
+          r.el.style.fill = colour;
+          shown.stems.push(r.el);
+        }
+    }
 }
 function unlight() {
   shown.lit.textContent = "";
-  for (const stem of shown.stems) stem.style.fill = "";
-  shown.stems = [];
+  shown.sounding = new Map();
+  lightStems();
 }
 
 let numbered = []; // the notes given a finger here, not by their file
@@ -220,11 +223,13 @@ function putFingers(fingers) {
 }
 
 // alphaTab writes the fingers' numbers taller than the space between two lines: a chord's would
-// lie on each other. Each line of music is made smaller there as it is drawn.
-const smaller = new MutationObserver((changes) => {
+// lie on each other. They are made smaller as each line of music is drawn, and the stems
+// sounding in it coloured: it can be drawn after its notes were lit.
+const drawn = new MutationObserver((changes) => {
   for (const { addedNodes } of changes)
     for (const node of addedNodes)
       for (const text of node.querySelectorAll?.("g.at > text") ?? []) if (/^[\uED11-\uED15]+$/.test(text.textContent)) text.style.transform = "translateY(-.056em) scale(.7)";
+  if (shown?.sounding.size) lightStems();
 });
 
 /**
@@ -245,7 +250,7 @@ export function showSheet(el, page, onBeat, look, by = 0, fingers = null) {
   const paper = document.createElement("div");
   const lit = document.createElement("style"); // colours the notes sounding
   el.replaceChildren(paper, lit);
-  smaller.observe(paper, { childList: true, subtree: true });
+  drawn.observe(paper, { childList: true, subtree: true });
   const api = new alphaTab.AlphaTabApi(paper, settings(look));
   api.beatMouseDown.on((beat) => onBeat((beat.absolutePlaybackStart + page.shift) / page.scale - page.slack));
   api.postRenderFinished.on(() => {
@@ -258,12 +263,12 @@ export function showSheet(el, page, onBeat, look, by = 0, fingers = null) {
     resize();
   });
   api.renderScore(page.score, page.tracks);
-  shown = { page, el, api, lit, stems: [], key, fingers, tracks: new Set(page.tracks), at: null, row: null, tick: null, lines: new Set(), above: 0, below: 0, need: 0, tries: 0 };
+  shown = { page, el, api, lit, sounding: new Map(), stems: [], key, fingers, tracks: new Set(page.tracks), at: null, row: null, tick: null, lines: new Set(), above: 0, below: 0, need: 0, tries: 0 };
 }
 
 /** Takes the drawn score away. */
 export function hideSheet() {
-  smaller.disconnect();
+  drawn.disconnect();
   shown?.api.destroy();
   shown?.el.replaceChildren();
   shown = null;
@@ -380,9 +385,10 @@ export function moveCursor(tick, hands = shown?.hands ?? "both") {
       const hand = staff.track.staves.length === 2 ? (staff.index ? "L" : "R") : null;
       if (hand && hands !== "both" && hand !== hands) return "";
       const colour = `var(--${hand ? (hand === "L" ? "left" : "right") : "accent"})`;
-      lightStems(b.id, colour);
+      shown.sounding.set(b.id, colour);
       return `#sheet g.b${b.id} :not(rect)[fill]:not([fill=none]){fill:${colour}}#sheet g.b${b.id} [stroke]:not([stroke=none]){stroke:${colour}}`;
     })
     .join("");
+  lightStems();
   showRow(bounds.barBounds.masterBarBounds.staffSystemBounds);
 }

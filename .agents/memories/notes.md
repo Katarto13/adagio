@@ -1,6 +1,7 @@
 # Notes
 - `src/notes.js` ports Basic Pitch's `note_creation.py`; its header lists each deliberate departure.
 - The model's grid is kept in IndexedDB by file SHA-256. Bump the worker's `VERSION` when the model or grid changes; notes and score placing are recomputed from the grid and need no bump.
+- The model runs in `src/model-worker.js`, which `src/notes-worker.js` ends once a song is heard: only ending the worker gives its memory back (over 100 MB). A song opened again never loads ONNX Runtime.
 - The model runs on one thread (`numThreads`): more need cross-origin isolation, which can block the recordings fetched from other sites.
 - The page sends `recall` first and resamples only on `need`.
 - A score opened with a recording is placed on it (`alignScore`) and replaces the notes found. It is lined up at several speeds: a score faster than the recording lines up seconds off at its own.

@@ -1,6 +1,6 @@
-// Finds a song's notes off the page's thread: the note model (Basic Pitch,
-// Spotify, Apache 2.0) on ONNX Runtime Web, window by window, then the
-// notes in its answers (notes.js), 30 s at a time as they come in.
+// Finds a song's notes off the page's thread: the note model's answers
+// (model-worker.js), window by window, then the notes in them (notes.js),
+// 30 s at a time as they come in.
 //   page → { type: "recall", hash, length, options }  a song heard before
 //            (`hash` names its file, `length` its samples)? Its notes
 //            follow, or { type: "need" }: send "run"
@@ -13,15 +13,10 @@
 //            heard, they are placed on it and sent in place of the notes found
 //   ←      { type: "notes", ..., score: { shift, heard, fit, poor, bars } }  then
 //   ←      { type: "error", message }
-import * as ort from "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort.wasm.bundle.min.mjs";
 import { createGrid, notesInPart, notesInSeconds, partCount, partNeeds, tempoOf, WINDOW, windowStart } from "./notes.js";
 import { alignScore } from "./score.js";
 
-ort.env.wasm.wasmPaths = { wasm: "https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/ort-wasm-simd-threaded.wasm" };
-ort.env.wasm.numThreads = 1;
-
 const BATCH = 4;
-let session = null;
 let grid = null;
 let parts = [];
 let options = null;
@@ -31,10 +26,23 @@ let placed = null; // and placed on this song (alignScore's answer)
 let bars = []; // the score's bar starts, in its own seconds
 let tempo = null; // the song's tempo, once all of it is heard (0: none found)
 
-async function load() {
-  // Basic Pitch (Spotify, Apache 2.0): models/basic-pitch.onnx.
-  const model = new Uint8Array(await (await fetch(new URL("../vendor/basic-pitch.onnx", import.meta.url))).arrayBuffer());
-  return ort.InferenceSession.create(model, { executionProviders: ["wasm"] });
+// The model, in its worker (model-worker.js) while a song is listened to.
+let model = null;
+let modelFailed = null; // rejects when the worker can't be loaded
+function openModel() {
+  if (model) return;
+  model = new Worker(new URL("./model-worker.js", import.meta.url), { type: "module" });
+  modelFailed = new Promise((_, fail) => (model.onerror = (e) => (e.preventDefault(), fail(new Error(e.message || "model-worker.js couldn't be loaded")))));
+  modelFailed.catch(() => {}); // told to who asks
+}
+function closeModel() {
+  model?.terminate();
+  model = null;
+}
+function hearWindows(input, count) {
+  const answer = new Promise((done, fail) => (model.onmessage = ({ data }) => (data.error ? fail(new Error(data.error)) : done(data))));
+  model.postMessage({ input, count }, [input.buffer]);
+  return Promise.race([answer, modelFailed]);
 }
 
 // Sends every note so far when a part's notes are new; otherwise only how
@@ -105,9 +113,7 @@ async function transcribe(samples, mine, hash) {
   parts = [];
   placed = null;
   const key = hash && `${hash}:${samples.length}`;
-  session ??= load();
-  const model = await session;
-  if (mine !== run) return;
+  openModel();
   for (let first = 0; first < grid.windows; first += BATCH) {
     if (mine !== run) return;
     const count = Math.min(BATCH, grid.windows - first);
@@ -118,10 +124,9 @@ async function transcribe(samples, mine, hash) {
       const b = Math.min(samples.length, from + WINDOW);
       if (b > a) input.set(samples.subarray(a, b), w * WINDOW + (a - from));
     }
-    const out = await model.run({ "serving_default_input_2:0": new ort.Tensor("float32", input, [count, WINDOW, 1]) });
+    const { note, onset } = await hearWindows(input, count);
     if (mine !== run) return;
-    const note = out["StatefulPartitionedCall:1"].data;
-    const onset = out["StatefulPartitionedCall:2"].data;
+    if (first + BATCH >= grid.windows) closeModel();
     const size = note.length / count;
     for (let w = 0; w < count; w++) {
       grid.put(first + w, note.subarray(w * size, (w + 1) * size), onset.subarray(w * size, (w + 1) * size));
@@ -146,7 +151,10 @@ onmessage = async ({ data }) => {
       const kept = await recall(`${data.hash}:${data.length}`);
       if (mine !== run) return;
       if (kept && grid.restore(kept)) report();
-      else postMessage({ type: "need" });
+      else {
+        openModel(); // it loads while the page readies the samples
+        postMessage({ type: "need" });
+      }
     } else if (data.type === "score") {
       score = data.notes;
       bars = data.bars ?? [];

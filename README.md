@@ -23,7 +23,7 @@ https://github.com/user-attachments/assets/caed6edf-ecf9-4a88-90ee-c96ec1b51e1f
 - **Follow the notes** in sheet music, guitar tab or a piano roll as they play.
 - **Mark** sections, measures, beats and chords as you listen, and write notes anywhere in the song.
 - **Play along** on a MIDI keyboard and see when you hit the right notes.
-- **Practise one hand** at a time on the piano.
+- **Practise one hand** at a time on the piano, with the fingering shown.
 - **Keep time** with a metronome at the song's own tempo.
 
 Your songs, loops and marks are remembered. Export your marks to one file to move

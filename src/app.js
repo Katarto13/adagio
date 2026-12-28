@@ -15,7 +15,7 @@ import { makeTour } from "./tour.js";
 import { $, clamp, fmt, noteName } from "./util.js";
 import { BLOCK, chordLane, colors, connect, drawOver, drawRoll, drawWave, endX, extremes, fallGeometry, fallPps, findNote, fitLoop, fitRoll, fitSong, fitTo, hover, keepInView, KEYS_W, LANE, laneFont, laneHeight, lanes, loopTags, minPps, onGuitar, over, PART_COLORS, readColors, roll, rollRange, RULER, seenMarks, setView, TAG, tAt, textIn, uncover, versions, viewWidth, wave, xAt, zoom } from "./views.js";
 
-const VERSION = "0.3.0"; // the release: its notes are changelog/<version>.json
+const VERSION = "0.4.0"; // the release: its notes are changelog/<version>.json
 const store = {
   get(key, fallback) {
     try {

@@ -1,0 +1,47 @@
+{
+  "date": "2026-12-28",
+  "changes": {
+    "add": [
+      {
+        "area": "Fingering",
+        "text": "See which finger plays each piano note of a MIDI or score file"
+      }
+    ],
+    "change": [
+      {
+        "area": "Hands",
+        "text": "A trained model tells the left hand from the right when the file doesn't say"
+      },
+      {
+        "area": "App",
+        "text": "Songs open faster and take less memory"
+      }
+    ],
+    "fix": [
+      {
+        "area": "Piano Roll",
+        "text": "No note of a file is left out, however high or low"
+      },
+      {
+        "area": "Piano Roll",
+        "text": "Sideways, the start of a song and the black keys playing are always seen"
+      },
+      {
+        "area": "Sheet Music",
+        "text": "Each hand keeps its own notes in scores with repeats"
+      },
+      {
+        "area": "Export",
+        "text": "MusicXML is saved in the key you see"
+      },
+      {
+        "area": "MIDI Keyboard",
+        "text": "Keys no longer keep ringing when let go early"
+      },
+      {
+        "area": "App",
+        "text": "It says so when the sound can't be loaded, and tries again"
+      }
+    ]
+  }
+}

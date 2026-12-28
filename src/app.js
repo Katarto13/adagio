@@ -2497,10 +2497,7 @@ function saveFile(name, bytes, type) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }
-function saveMidi() {
-  const base = (st.name.replace(/\.[^.]*$/, "") || "notes").replace(/[^\w\- ]+/g, " ").trim() || "notes";
-  return saveFile(`${base}.mid`, midiBytes(), "audio/midi");
-}
+
 /* ---------- Metronome ---------- */
 
 // The beats by the marked measures, and their tempo; null when none are marked.
@@ -3004,8 +3001,8 @@ function moreMenu(view = "main") {
     if (d.look) store.set("theme", (document.documentElement.dataset.theme = d.look)); // read again in index.html's head
     if (d.act === "export") return closePop(), exportSongs();
     if (d.act === "import") return closePop(), pick(".json");
-    if (d.act === "midi") return closePop(), saveMidi();
-    if (d.act === "xml") return closePop(), saveFile(`${(st.score?.name ?? st.name).replace(/\.[^.]+$/, "")}.musicxml`, new TextEncoder().encode(page().written(sheetShift())), "application/vnd.recordare.musicxml+xml");
+    if (d.act === "midi") return closePop(), saveFile(`${kindOf(st.name)[0]}.mid`, midiBytes(), "audio/midi");
+    if (d.act === "xml") return closePop(), saveFile(`${kindOf(st.score?.name ?? st.name)[0]}.musicxml`, new TextEncoder().encode(page().written(sheetShift())), "application/vnd.recordare.musicxml+xml");
     if (d.act === "clearLoop") (st.loop = { a: null, b: null, on: false }), retune();
     if (d.act === "clearMarks") setMarks([]);
     setTimeout(() => moreMenu(view)); // stays open, showing the change

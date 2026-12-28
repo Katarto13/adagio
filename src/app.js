@@ -1654,10 +1654,11 @@ function drawKeyboard(c, h, row, top, sounding) {
     c.fill();
     const lit = lightOf(k);
     if (lit) {
-      // Lit inside its dark edge, so it still reads as a black key.
+      // Lit inside its dark edge, thinner on a thin key, so it still reads as a black key.
+      const edge = Math.min(1.5, row / 6);
       c.fillStyle = lit;
       c.beginPath();
-      c.roundRect(0, top(k) + 1.5, blackW - 1, row - 3, [0, 2, 2, 0]);
+      c.roundRect(0, top(k) + edge, blackW - 1, row - 2 * edge, [0, 2, 2, 0]);
       c.fill();
       if (pressing.has(k)) fingerOn(k, row < 11 ? blackW + 5 : blackW - 8, top(k) + row / 2, row); // beside a key too thin for it
     }

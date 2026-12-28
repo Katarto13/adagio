@@ -1396,9 +1396,9 @@ function drawMarks(c, w, h) {
   c.globalAlpha = 1;
 }
 
-// The rows: where the music is (the 2nd to the 98th percentile of the notes,
-// so a few stray high or low notes don't squeeze every row), a couple of
-// keys either side, at least two octaves.
+// The rows: where the music is, a couple of keys either side, at least two
+// octaves. Every note of a MIDI or score file; of the notes heard in a recording
+// the 2nd to the 98th percentile, so a few stray ones don't squeeze every row.
 let fitted = null;
 function fitRoll() {
   const shift = st.followPitch ? semitones() : 0;
@@ -1409,8 +1409,9 @@ function fitRoll() {
   let hi = 72;
   if (pitches.length) {
     const at = (q) => pitches[Math.min(pitches.length - 1, Math.floor(q * pitches.length))];
-    lo = pitches.length > 40 ? at(0.02) : pitches[0];
-    hi = pitches.length > 40 ? at(0.98) : pitches.at(-1);
+    const all = pitches.length <= 40 || st.midi || !!(st.score && st.placed);
+    lo = all ? pitches[0] : at(0.02);
+    hi = all ? pitches.at(-1) : at(0.98);
   }
   lo = Math.floor(lo) - 2;
   hi = Math.ceil(hi) + 2;

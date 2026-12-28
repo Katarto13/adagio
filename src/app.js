@@ -202,10 +202,9 @@ const st = {
   keysIn: store.get("keysIn", false), // a MIDI keyboard is listened to: once asked for, as the browser may ask the user too
   wave: store.get("wave", true), // the waveform is shown (the whole-song strip always is)
   page: null, // a song made from a score file: the score read (sheet.js); a recording's is in `score`
-  followPitch: store.get("followPitch", true),
   fingering: store.get("fingering", true), // a piano's fingers are shown, on the sheet and the keys pressed
   level: store.get("level", "normal"),
-  metro: { on: false, bpm: store.get("bpm", 120), beats: store.get("beats", 4), accent: store.get("accent", true), clicks: [], last: 0, beat: 0, taps: [] }, // `clicks`: the ones scheduled; `last`: the time of the latest; `beat`: the free click's count,
+  metro: { on: false, bpm: store.get("bpm", 120), beats: store.get("beats", 4), clicks: [], last: 0, beat: 0, taps: [] }, // `clicks`: the ones scheduled; `last`: the time of the latest; `beat`: the free click's count,
 };
 
 /* ---------- Audio ---------- */
@@ -281,6 +280,8 @@ async function loadIntoStretch() {
 }
 
 const semitones = () => st.semis + st.cents / 100;
+// The same in whole semitones, for what is written: the sheet, the chords, the MIDI file.
+const wholeSemitones = () => Math.round(semitones());
 const loopReady = () => st.loop.a !== null && st.loop.b !== null && st.loop.b > st.loop.a;
 const looping = () => st.loop.on && loopReady();
 
@@ -1310,7 +1311,7 @@ function rollAt(e) {
     onKeys = e.offsetX < KEYS_W;
     t = tAt(e.offsetX);
   }
-  const shift = st.followPitch ? semitones() : 0;
+  const shift = semitones();
   const note = onKeys ? null : findNote(t, t, (n) => Math.round(n.pitch + shift) === key);
   return { key, t, onKeys, note, shift };
 }
@@ -1504,7 +1505,7 @@ let fingered = {};
 function fingering() {
   if (!st.fingering || !hasHands()) return null;
   const { all } = st;
-  const shift = st.followPitch ? Math.round(semitones()) : 0;
+  const shift = wholeSemitones();
   const sheet = page();
   if (fingered.all === all && fingered.sheet === sheet && fingered.shift === shift) return fingered;
   const notes = new Map();
@@ -1568,7 +1569,7 @@ $("view").addEventListener("click", (e) => {
 // pitch: one track per hand, right then left, as a piano score has them, and
 // one for a guitar.
 function midiBytes() {
-  const shift = st.followPitch ? Math.round(semitones()) : 0;
+  const shift = wholeSemitones();
   const text = (s) => [...new TextEncoder().encode(s)];
   const track = (name, mine, channel = 0, program = 0) => {
     const ev = [];
@@ -1717,11 +1718,11 @@ function metroTick() {
   const now = st.ctx.currentTime;
   const until = now + 0.12;
   if (st.playing && songBeats()) {
-    for (const beat of beatsBetween(Math.max(now, m.last + 0.05), until)) click(beat.when, m.accent && (m.beats === (beat.count ?? m.beats) ? beat.start : beat.index % m.beats === 0));
+    for (const beat of beatsBetween(Math.max(now, m.last + 0.05), until)) click(beat.when, m.beats === (beat.count ?? m.beats) ? beat.start : beat.index % m.beats === 0);
     m.beat = 0;
     return;
   }
-  for (let when = Math.max(now, m.last + 60 / tempo()); when < until; when += 60 / tempo()) click(when, m.accent && m.beat++ % m.beats === 0);
+  for (let when = Math.max(now, m.last + 60 / tempo()); when < until; when += 60 / tempo()) click(when, m.beat++ % m.beats === 0);
 }
 // The song's place, speed or loop changed: the clicks ahead are taken back and scheduled again.
 function metroAgain() {
@@ -1903,7 +1904,7 @@ function renderSheet() {
   if (!sheetOn()) return sheets?.hideSheet();
   sheets.showSheet($("sheet"), page(), (tick) => seek((st.all.find((n) => n.tick >= tick) ?? st.all.at(-1)).start), colors, sheetShift(), fingering()?.written);
 }
-const sheetShift = () => (st.followPitch ? Math.round(semitones()) : 0) + placedBy();
+const sheetShift = () => wholeSemitones() + placedBy();
 const placedBy = () => (st.score && st.placed && !st.placed.poor ? st.placed.shift : 0);
 // How far the note finder has got, on its bar.
 function showProgress() {
@@ -2151,7 +2152,7 @@ function setGhost(on) {
 function playGhost(now) {
   if (keyboard()) return setGhost(false); // the user's turn
   played.clear();
-  if (st.playing) findNote(now, now, (n) => void (n.hand !== "L" && played.set(Math.round(n.pitch + (st.followPitch ? semitones() : 0)), null)));
+  if (st.playing) findNote(now, now, (n) => void (n.hand !== "L" && played.set(Math.round(n.pitch + semitones()), null)));
 }
 // The passage the tour loops: the first two bars, or where they are in the recording
 // while its notes, and so its bars, aren't found yet.
@@ -2358,13 +2359,11 @@ function beatNear(t) {
   if (!beats?.length || !(t > bars[0] - 1 && t < bars.at(-1) + 1)) return t;
   return beats.reduce((best, { at }) => (Math.abs(at - t) < Math.abs(best - t) ? at : best), Infinity);
 }
-// How far the chords' names are from the recording's: they follow the pitch as the notes do.
-const chordShift = () => (st.followPitch ? Math.round(semitones()) : 0);
 // The sections, the notes or the chords, each up to the next: { mark, a, b, name, color }.
 let ofSpans = { marks: null };
 function spans(kind) {
   const { marks, duration } = st;
-  const shift = chordShift();
+  const shift = wholeSemitones();
   if (ofSpans.marks !== marks || ofSpans.duration !== duration || ofSpans.shift !== shift) ofSpans = { marks, duration, shift };
   if (ofSpans[kind]) return ofSpans[kind];
   const list = marks.filter((m) => m.kind === kind);
@@ -2449,7 +2448,7 @@ function editPart(mark) {
   const field = section
     ? `<label class="line field">Name<input type="text" value="${text(mark.name ?? "")}" maxlength="40" autocomplete="off" placeholder="Section ${sections().indexOf(part()) + 1}" list="partNames"></label><datalist id="partNames">${NAMES_OF_PARTS.map((name) => `<option value="${name}">`).join("")}</datalist><div class="line swatches">Color<div role="group" aria-label="Color">${PART_COLORS.map((name) => `<button data-color="${name}" title="${name}" aria-label="${name}" aria-pressed="${name === part()?.color}" style="--c:var(--part-${name})"></button>`).join("")}</div></div>`
     : mark.kind === "chord"
-      ? `<label class="line field">Chord<input type="text" value="${text(moveChord(mark.name ?? "", chordShift()))}" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dm7"></label>`
+      ? `<label class="line field">Chord<input type="text" value="${text(moveChord(mark.name ?? "", wholeSemitones()))}" maxlength="20" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Dm7"></label>`
       : `<label class="line field">Note<input type="text" value="${text(mark.name ?? "")}" maxlength="200" autocomplete="off" placeholder="At ${fmt(mark.t)}"></label>`;
   const html = `<div class="adds" data-part="${mark.kind} ${mark.t}"><button data-back>\u2039 Back</button>${undoHtml()}</div>${field}<div class="adds">${section ? `<button data-act="loop">Loop</button>` : ""}<button data-act="remove">Remove</button></div>`;
   openPop($("marks"), html, (d) => {
@@ -2472,7 +2471,7 @@ function editPart(mark) {
   const input = pop.querySelector("input");
   input.oninput = () => {
     const name = input.value.trim();
-    change({ ...mark, name: (mark.kind === "chord" ? moveChord(name, -chordShift()) : name) || undefined });
+    change({ ...mark, name: (mark.kind === "chord" ? moveChord(name, -wholeSemitones()) : name) || undefined });
   };
   input.select();
 }
@@ -2690,7 +2689,7 @@ new MutationObserver(() => (readColors(), renderNotes())).observe(document.docum
 
 /* ---------- Start ---------- */
 
-connect({ st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, chordShift, fingering });
+connect({ st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, wholeSemitones, fingering });
 // The speed presets' and the beats' buttons, made once; render() presses them.
 $("presets").innerHTML = PRESETS.map((p) => `<button data-rate="${p}">${Math.round(p * 100)}</button>`).join("");
 $("meters").innerHTML = METERS.map((b) => `<button data-beats="${b}">${meterName(b)}</button>`).join("");

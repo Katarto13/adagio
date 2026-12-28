@@ -5,9 +5,9 @@ import { isBlackKey } from "./notes.js";
 import { $, clamp, fmt, noteName } from "./util.js";
 
 // What the views read of the page (app.js), given once, before anything is drawn.
-let st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, chordShift, fingering;
+let st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, wholeSemitones, fingering;
 export function connect(app) {
-  ({ st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, chordShift, fingering } = app);
+  ({ st, played, draw, shows, partOf, semitones, loopReady, looping, loopColor, spans, measures, marked, songBars, wholeSemitones, fingering } = app);
 }
 
 export const wave = $("wave");
@@ -148,7 +148,7 @@ export function drawWave(now) {
   if (wave.classList.contains("hidden")) return;
   const { c, w, h } = size(wave);
   const { start, pps } = st.view;
-  const key = `${versions.song}|${start}|${pps}|${st.loop.a}|${st.loop.b}|${st.loop.on}|${versions.marks}|${st.metro.beats}|${chordShift()}`;
+  const key = `${versions.song}|${start}|${pps}|${st.loop.a}|${st.loop.b}|${st.loop.on}|${versions.marks}|${st.metro.beats}|${wholeSemitones()}`;
   c.drawImage(layer("wave", w, h, key, (o) => drawWaveLayer(o, w, h, colors.wave)), 0, 0, w, h);
   if (!st.peaks) return;
   const head = xAt(now);
@@ -423,7 +423,7 @@ export function findNote(t0, t1, pick) {
 // the 2nd to the 98th percentile, so a few stray ones don't squeeze every row.
 let fitted = null;
 export function fitRoll() {
-  const shift = st.followPitch ? semitones() : 0;
+  const shift = semitones();
   if (fitted === `${versions.notes}|${shift}`) return;
   fitted = `${versions.notes}|${shift}`;
   const pitches = st.all.map((n) => n.pitch + shift).sort((a, b) => a - b);
@@ -502,7 +502,7 @@ export function drawRoll(now) {
   const { low, high } = rollRange;
   const row = h / (high - low + 1);
   const top = (p) => (high - p) * row;
-  const shift = st.followPitch ? semitones() : 0;
+  const shift = semitones();
   const key = `${versions.notes}|${low}|${high}|${shift}|${st.view.start}|${st.view.pps}|${versions.marks}`;
   c.drawImage(layer("roll", w, h, key, (o) => drawRollLayer(o, w, h, row, top, shift)), 0, 0, w, h);
   c.save();
@@ -724,7 +724,7 @@ function drawFalling(now) {
   for (let x = W; x < w - 1; x += W) c.fillRect(Math.round(x), 0, 1, hit);
   c.fillStyle = colors.line;
   for (const bar of songBars()) if (bar > now && yAt(bar) > 0) c.fillRect(0, Math.round(yAt(bar)), w, 1); // the bars
-  const shift = st.followPitch ? semitones() : 0;
+  const shift = semitones();
   const t1 = now + hit / pps;
   readKeys(now, shift);
   c.font = `600 ${clamp(Math.floor(W / 2.6), 8, 11)}px system-ui, sans-serif`;

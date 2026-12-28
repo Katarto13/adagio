@@ -34,12 +34,15 @@ const settings = (look) => {
   return s;
 };
 
+const keyboard = (program) => program < 8 || (program >= 16 && program < 24); // the instruments alphaTab numbers the fingers of as a piano's
+const notesOf = (track) => track.staves.flatMap((staff) => staff.bars.flatMap((bar) => bar.voices.flatMap((voice) => voice.beats.flatMap((beat) => beat.notes))));
+
 /**
  * A score file read: `midi`, its notes as a Standard MIDI File (for
  * score.js's `readMidi`, whose notes' `tick` then says where each is in the
  * score), `mark` (sets `guitar` on those notes, for the instruments with
- * strings, and `hand` from a piano's two staves, the upper one the right
- * hand), `place` (where one of those notes is written), `players` (the tracks of each kind, two at most) and what
+ * strings, `hand` from a piano's two staves, the upper one the right hand,
+ * and the `finger` written, 1 to 5), `place` (where one of those notes is written), `players` (the tracks of each kind, two at most) and what
  * `showSheet` draws, `tracks` among it. Strings are drawn in tablature.
  * @param {Uint8Array} bytes
  * @param {number} [division] for a score made from a MIDI file (engrave.js):
@@ -74,6 +77,13 @@ export function readSheet(bytes, division = 0) {
             const at = `${Math.round(start + beat.playbackStart)}:${note.realValue}`;
             places.set(at, [...(places.get(at) ?? []), note]);
           }
+  // Every part but the strings is played on a piano here: its fingers are numbered as a piano's,
+  // the numbers its file has among them (alphaTab reads other instruments' from the index finger).
+  for (const track of others) {
+    if (keyboard(track.playbackInfo.program)) continue;
+    track.playbackInfo.program = 0;
+    for (const note of notesOf(track)) if (note.leftHandFinger >= 0) note.leftHandFinger = (note.leftHandFinger + 4) % 5;
+  }
   const staffNo = (note) => note.beat.voice.bar.staff.index;
   const onePiano = others.length === 1 && others[0].staves.length === 2;
   const shift = handler.tickShift;
@@ -82,6 +92,10 @@ export function readSheet(bytes, division = 0) {
     for (const n of notes) n.guitar = plucked.has(n.channel);
     const mine = notes.filter((n) => !n.guitar);
     const found = mine.map((n) => places.get(`${n.tick - shift}:${n.pitch}`)?.at(-1));
+    mine.forEach((n, i) => {
+      const finger = found[i] && Math.max(found[i].leftHandFinger, found[i].rightHandFinger) + 1;
+      if (finger > 0) n.finger = finger;
+    });
     if (!onePiano || found.includes(undefined)) return; // ornaments: not told apart
     mine.forEach((n, i) => (n.hand = staffNo(found[i]) ? "L" : "R"));
   };
@@ -194,22 +208,40 @@ function unlight() {
   shown.stems = [];
 }
 
+let numbered = []; // the notes given a finger here, not by their file
+function putFingers(fingers) {
+  for (const note of numbered) note.leftHandFinger = alphaTab.model.Fingers.Unknown;
+  numbered = [...(fingers?.keys() ?? [])].filter((note) => !note.isFingering);
+  for (const note of numbered) note.leftHandFinger = fingers.get(note) - 1; // the thumb is 0
+}
+
+// alphaTab writes the fingers' numbers taller than the space between two lines: a chord's would
+// lie on each other. Each line of music is made smaller there as it is drawn.
+const smaller = new MutationObserver((changes) => {
+  for (const { addedNodes } of changes)
+    for (const node of addedNodes)
+      for (const text of node.querySelectorAll?.("g.at > text") ?? []) if (/^[\uED11-\uED15]+$/.test(text.textContent)) text.style.transform = "translateY(-.056em) scale(.7)";
+});
+
 /**
- * Draws a read score in `el` (once: again only for another score or key), with a
+ * Draws a read score in `el` (once: again only for another score, key or fingering), with a
  * colour on the notes sounding. A click on a beat calls `onBeat` with its tick.
  * @param {HTMLElement} el @param {ReturnType<typeof readSheet>} page
  * @param {(tick: number) => void} onBeat
  * @param {{ ink: string, muted: string }} look the colours to draw it in
  * @param {number} by the semitones it is moved by from what is written
+ * @param {Map<object, number> | null} fingers the fingers to write, 1 to 5, by note (`place`'s)
  */
-export function showSheet(el, page, onBeat, look, by = 0) {
+export function showSheet(el, page, onBeat, look, by = 0, fingers = null) {
   const key = look.ink + look.muted + by;
-  if (shown?.page === page && shown.key === key) return fit();
+  if (shown?.page === page && shown.key === key && shown.fingers === fingers) return fit();
   hideSheet();
   transpose(page.score, by);
+  putFingers(fingers);
   const paper = document.createElement("div");
   const lit = document.createElement("style"); // colours the notes sounding
   el.replaceChildren(paper, lit);
+  smaller.observe(paper, { childList: true, subtree: true });
   const api = new alphaTab.AlphaTabApi(paper, settings(look));
   api.beatMouseDown.on((beat) => onBeat((beat.absolutePlaybackStart + page.shift) / page.scale - page.slack));
   api.postRenderFinished.on(() => {
@@ -222,11 +254,12 @@ export function showSheet(el, page, onBeat, look, by = 0) {
     resize();
   });
   api.renderScore(page.score, page.tracks);
-  shown = { page, el, api, lit, stems: [], key, tracks: new Set(page.tracks), at: null, row: null, tick: null, lines: new Set(), above: 0, below: 0, need: 0, tries: 0 };
+  shown = { page, el, api, lit, stems: [], key, fingers, tracks: new Set(page.tracks), at: null, row: null, tick: null, lines: new Set(), above: 0, below: 0, need: 0, tries: 0 };
 }
 
 /** Takes the drawn score away. */
 export function hideSheet() {
+  smaller.disconnect();
   shown?.api.destroy();
   shown?.el.replaceChildren();
   shown = null;

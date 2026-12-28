@@ -7,6 +7,7 @@ const STRETCH = "https://cdn.jsdelivr.net/npm/signalsmith-stretch@1.3.2/Signalsm
 import { isBlackKey, minFramesFor, RATE } from "./notes.js";
 import { isBackup, readBackup, writeBackup } from "./backup.js";
 import { assignHands } from "./hands.js";
+import { suggestFingering } from "./fingering.js";
 import { handsFromTracks, isMidi, readMidi, tempoPlayed, untimed } from "./score.js";
 import { engrave, fitGrid } from "./engrave.js";
 import { addMark, addSection, beatsOf, changeMark, colorPart, isMark, measuresOf, moveChord, moveMark, partColors } from "./marks.js";
@@ -211,6 +212,7 @@ const st = {
   wave: store.get("wave", true), // the waveform is shown (the whole-song strip always is)
   page: null, // a song made from a score file: the score read (sheet.js); a recording's is in `score`
   followPitch: store.get("followPitch", true),
+  fingering: store.get("fingering", false), // a piano's fingers are shown, on the sheet and the keys pressed
   level: store.get("level", "normal"),
   metro: { on: false, bpm: store.get("bpm", 120), beats: store.get("beats", 4), accent: store.get("accent", true), clicks: [], last: 0, beat: 0, taps: [] }, // `clicks`: the ones scheduled; `last`: the time of the latest; `beat`: the free click's count,
 };
@@ -1445,6 +1447,7 @@ function brighten(c, x, y, w, h, r, name) {
   c.fill();
   c.restore();
 }
+let pressing = new Map(); // key → the finger on it, of the notes sounding
 const keyLight = (k, sounding) => (hits.has(k) ? colors[hits.get(k)] : played.has(k) ? colors.accent : sounding.has(k) ? colors[sounding.get(k)] : k === hoverKey ? colors["hover-key"] : null);
 
 // The vertical piano roll: its notes' layer, then the play head and the
@@ -1467,6 +1470,8 @@ function drawRoll(now) {
   c.fillRect(Math.round(xAt(now)) - 1, 0, 2, h);
   c.restore();
   const sounding = new Map(); // key → the hand playing it now, of the notes in view
+  const fingers = fingering()?.notes;
+  pressing = new Map();
   const t0 = tAt(KEYS_W);
   const t1 = tAt(w);
   const again = new Set(); // keys struck again in a moment: they let go first
@@ -1479,9 +1484,12 @@ function drawRoll(now) {
       if (played.has(Math.round(pitch))) hits.set(Math.round(pitch), tone(n));
       return void (n.start <= now + restrike() && again.add(Math.round(pitch)));
     }
-    if (now < n.end && n.end >= t0 && n.start <= t1 && pitch >= low - 0.5 && pitch <= high + 0.5) sounding.set(Math.round(pitch), tone(n));
+    if (now < n.end && n.end >= t0 && n.start <= t1 && pitch >= low - 0.5 && pitch <= high + 0.5) {
+      sounding.set(Math.round(pitch), tone(n));
+      if (fingers?.has(n)) pressing.set(Math.round(pitch), fingers.get(n));
+    }
   });
-  for (const k of again) sounding.delete(k);
+  for (const k of again) sounding.delete(k), pressing.delete(k);
   for (const [k, name] of sounding) if (played.has(k)) hits.set(k, name);
   if (hits.size) {
     const pad = row > 6 ? 1 : 0;
@@ -1556,6 +1564,17 @@ function drawRollLayer(c, w, h, row, top, shift) {
   });
 }
 
+// The finger on a key being pressed, in the middle of (x, y).
+function writeFinger(c, k, sounding, x, y, room) {
+  c.save();
+  c.fillStyle = colors[sounding.get(k) + "-ink"];
+  c.font = `700 ${clamp(Math.floor(room * 0.75), 9, 15)}px system-ui, sans-serif`;
+  c.textAlign = "center";
+  c.textBaseline = "middle";
+  c.fillText(pressing.get(k), x, y + 0.5);
+  c.restore();
+}
+
 // The keyboard, drawn like a piano turned on its side: white keys all the
 // same size, seven to an octave, black keys shorter on top, each on its
 // notes' row. A key being played lights up in its
@@ -1565,6 +1584,7 @@ function drawKeyboard(c, h, row, top, sounding) {
   const { low, high } = rollRange;
   const blackW = Math.round(KEYS_W * 0.6);
   const lightOf = (k) => keyLight(k, sounding);
+  const fingerOn = (k, x, y, room) => writeFinger(c, k, sounding, x, y, room);
   c.fillStyle = "#fbfaf7";
   c.fillRect(0, 0, KEYS_W, h);
   for (let k = low; k <= high; k++) {
@@ -1581,7 +1601,8 @@ function drawKeyboard(c, h, row, top, sounding) {
     }
     c.fillStyle = "#b9bdc4";
     c.fillRect(0, Math.round(upper), KEYS_W, 1);
-    if (k % 12 === 0 && row >= 5) {
+    if (pressing.has(k)) fingerOn(k, KEYS_W - 6, (upper + bottom) / 2, bottom - upper);
+    else if (k % 12 === 0 && row >= 5) {
       c.fillStyle = sounding.has(k) ? colors[sounding.get(k) + "-ink"] : "#5b616b";
       c.font = `600 ${clamp(Math.floor(row * 1.4), 8, 11)}px system-ui, sans-serif`;
       c.textAlign = "right";
@@ -1603,6 +1624,7 @@ function drawKeyboard(c, h, row, top, sounding) {
       c.beginPath();
       c.roundRect(0, top(k) + 1.5, blackW - 1, row - 3, [0, 2, 2, 0]);
       c.fill();
+      if (pressing.has(k)) fingerOn(k, row < 11 ? blackW + 5 : blackW - 8, top(k) + row / 2, row); // beside a key too thin for it
     }
   }
 }
@@ -1673,6 +1695,8 @@ function drawFalling(now) {
   const shift = st.followPitch ? semitones() : 0;
   const t1 = now + hit / pps;
   const sounding = new Map();
+  const fingers = fingering()?.notes;
+  pressing = new Map();
   c.font = `600 ${clamp(Math.floor(W / 2.6), 8, 11)}px system-ui, sans-serif`;
   c.textBaseline = "bottom";
   c.textAlign = "center";
@@ -1692,7 +1716,10 @@ function drawFalling(now) {
   for (const n of shown) {
     const k = Math.round(n.pitch + shift);
     const name = tone(n);
-    if (n.start <= now && !again.has(k)) sounding.set(k, name);
+    if (n.start <= now && !again.has(k)) {
+      sounding.set(k, name);
+      if (fingers?.has(n)) pressing.set(k, fingers.get(n));
+    }
     const r = box(k);
     const x = r.x + 1;
     const nw = Math.max(2, r.w - 2);
@@ -1728,7 +1755,8 @@ function drawFalling(now) {
     }
     c.fillStyle = "#b9bdc4";
     c.fillRect(Math.round(r.x), keyTop, 1, kh);
-    if (k % 12 === 0 && W >= 14) {
+    if (pressing.has(k)) writeFinger(c, k, sounding, r.x + W / 2, h - 12, W);
+    else if (k % 12 === 0 && W >= 14) {
       c.fillStyle = sounding.has(k) ? colors[sounding.get(k) + "-ink"] : "#5b616b";
       c.font = `600 ${clamp(Math.floor(W / 2.4), 8, 11)}px system-ui, sans-serif`;
       c.textAlign = "center";
@@ -1749,6 +1777,7 @@ function drawFalling(now) {
       c.beginPath();
       c.roundRect(r.x + 1, keyTop, r.w - 2, blackH - 1, [0, 0, 2, 2]);
       c.fill();
+      if (pressing.has(k)) writeFinger(c, k, sounding, r.x + r.w / 2, keyTop + blackH - 11, r.w);
     }
   }
   c.restore();
@@ -2281,6 +2310,31 @@ async function makeSound() {
 }
 $("source").addEventListener("click", (e) => e.target.dataset.source && setSource(e.target.dataset.source));
 
+// The fingers for a piano's notes, 1 to 5, while they are shown: what the score file says, and
+// where it says nothing a suggestion for the keys as they are heard. Never for the notes heard in
+// a recording. { notes: by note, written: by the note of the sheet }, or null.
+let fingered = {};
+function fingering() {
+  if (!st.fingering || !hasFingers()) return null;
+  const { all } = st;
+  const shift = st.followPitch ? Math.round(semitones()) : 0;
+  const sheet = page();
+  if (fingered.all === all && fingered.sheet === sheet && fingered.shift === shift) return fingered;
+  const notes = new Map();
+  for (const hand of ["L", "R"]) {
+    const mine = all.filter((n) => (st.own !== "both" || !n.guitar) && (n.hand ?? "R") === hand);
+    suggestFingering(mine.map(({ start, end, pitch, finger }) => ({ start, end, pitch: pitch + shift, finger })), hand).forEach((finger, i) => finger && notes.set(mine[i], finger));
+  }
+  // A note written once and played again (a repeat) keeps its finger.
+  const written = new Map();
+  for (const n of all) {
+    const at = notes.has(n) && sheet?.place(n, n.pitch - placedBy());
+    if (at) written.has(at) ? notes.set(n, written.get(at)) : written.set(at, notes.get(n));
+  }
+  return (fingered = { all, sheet, shift, notes, written });
+}
+const hasFingers = () => hasHands() && partOf(st.own) === "piano";
+
 // One hand alone, or both: the other hand's notes aren't shown and, where
 // the notes are the sound, aren't heard.
 const hasHands = () => (st.midi || !!(st.score && st.placed)) && partOf(st.own) !== "tab";
@@ -2663,9 +2717,10 @@ function renderNotes() {
 // key than its recording's, by what it was moved to match it.
 function renderSheet() {
   if (!sheetOn()) return sheets?.hideSheet();
-  const by = (st.followPitch ? Math.round(semitones()) : 0) + (st.score && st.placed && !st.placed.poor ? st.placed.shift : 0);
-  sheets.showSheet($("sheet"), page(), (tick) => seek((st.all.find((n) => n.tick >= tick) ?? st.all.at(-1)).start), colors, by);
+  const by = (st.followPitch ? Math.round(semitones()) : 0) + placedBy();
+  sheets.showSheet($("sheet"), page(), (tick) => seek((st.all.find((n) => n.tick >= tick) ?? st.all.at(-1)).start), colors, by, fingering()?.written);
 }
+const placedBy = () => (st.score && st.placed && !st.placed.poor ? st.placed.shift : 0);
 // How far the note finder has got, on its bar.
 function showProgress() {
   const fill = $("notesState").querySelector(".bar i");
@@ -2837,7 +2892,7 @@ const ABOUT = `<div class="about"><div class="hero"><div class="name"><h2>${$("b
 <div class="links"><a href="https://github.com/Mik3Rizzo/adagio" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12"/></svg>Source</a><a href="https://ko-fi.com/michelerizzo" target="_blank" rel="noopener"><svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M3 7h13v7a5 5 0 0 1-5 5H8a5 5 0 0 1-5-5zM16 9h2a3 3 0 0 1 0 6h-2"/><path fill="currentColor" d="M9.5 10.9c-.9-1.3-2.9-.6-2.9 1 0 1.5 2.9 3.4 2.9 3.4s2.9-1.9 2.9-3.4c0-1.6-2-2.3-2.9-1z"/></svg>Support</a></div></div>
 <p>A practice player for learning songs, in your browser.</p>
 <p class="dim">Copyright (C) 2026 Michele Rizzo, under GNU AGPL 3.0.</p>
-<p class="dim built">Built on Signalsmith Stretch, Basic Pitch, ONNX Runtime Web, alphaTab, Bravura, Libre Bodoni and the Salamander Grand Piano. Demo recording by Lee Galloway.</p></div>`;
+<p class="dim built">Built on Signalsmith Stretch, Basic Pitch, ONNX Runtime Web, alphaTab, Bravura, Libre Bodoni, Orfeo and the Salamander Grand Piano. Demo recording by Lee Galloway.</p></div>`;
 function moreMenu(view = "main") {
   const keys = (st.keysIn && keysState()) || (keysRefused ? "The browser refused it: allow MIDI in the site's settings" : keysName); // under the MIDI keyboard's switch
   const html =
@@ -2852,6 +2907,7 @@ function moreMenu(view = "main") {
           `<h3>View</h3>`,
           shows("roll") ? `<div class="line">Roll <div><button data-roll="v" title="Keys on the left, time across" aria-pressed="${st.rollDir === "v"}">Sideways</button><button data-roll="h" title="Notes fall onto the keys" aria-pressed="${st.rollDir === "h"}">Falling</button></div></div>` : "",
           hasHands() ? `<div class="line">Hands <div>${[["both", "Both"], ["L", "Left"], ["R", "Right"]].map(([id, label]) => `<button data-hands="${id}" aria-pressed="${st.hands === id}">${label}</button>`).join("")}</div></div>` : "",
+          hasFingers() ? `<button class="sw" role="switch" data-act="fingering" aria-checked="${st.fingering}" title="Which finger plays each note, 1 the thumb: a suggestion, where the score has none"><span>Fingering</span><i></i></button>` : "",
           // How many notes to find: only where they are heard, not read from a file.
           st.score || st.midi ? "" : `<label class="line sense" title="How readily notes are found in the recording">Note sensitivity <span><small>${LEVELS.find((l) => l.id === st.level).label}</small><input type="range" class="dots" min="0" max="${LEVELS.length - 1}" step="1" value="${LEVELS.findIndex((l) => l.id === st.level)}"></span></label>`,
           loopTags(xAt).length || st.marks.length ? `<h3>Loop and marks</h3>` : "",
@@ -2877,6 +2933,7 @@ function moreMenu(view = "main") {
     if (d.act === "keysReset") return (capturing = null), setKeys(defaultKeys()), render(), moreMenu("keys");
     if (d.roll) store.set("rollDir", (st.rollDir = d.roll)), renderNotes();
     if (d.hands) setHands(d.hands);
+    if (d.act === "fingering") store.set("fingering", (st.fingering = !st.fingering)), renderNotes();
     if (d.look) store.set("theme", (document.documentElement.dataset.theme = d.look)); // read again in index.html's head
     if (d.act === "export") return closePop(), exportSongs();
     if (d.act === "import") return closePop(), pick(".json");

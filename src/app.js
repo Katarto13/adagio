@@ -3409,6 +3409,7 @@ $("meters").addEventListener("click", (e) => e.target.dataset.beats && setBeats(
 // A click on a changed label puts it back: the original key, the song's own tempo.
 on("semiReset", () => ((st.cents = 0), setSemis(0)));
 on("bpmReset", () => {
+  if (!st.bpmFound) return; // none to go back to
   st.bpmMine = false;
   st.metro.bpm = st.bpmFound;
   store.set("bpm", st.metro.bpm);

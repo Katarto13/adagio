@@ -1479,9 +1479,6 @@ const tone = (n) => (onGuitar(n) ? "accent" : HAND[n.hand ?? "R"]);
 // How long before a key is struck again it goes dark, in the song's time:
 // a moment at any speed, so a repeated note is seen as two.
 const restrike = () => 0.07 * st.rate;
-// Keys played on a MIDI keyboard as the song has them (or is about to): key -> hand.
-// They take the hand's colour, and their note in the roll is brighter while held.
-let hits = new Map();
 const EARLY = 0.15; // seconds a key may come before its note
 function brighten(c, x, y, w, h, r, name) {
   c.save();
@@ -1496,9 +1493,32 @@ function brighten(c, x, y, w, h, r, name) {
   c.fill();
   c.restore();
 }
-let pressing = new Map(); // key → the finger on it, of the notes sounding
+// The keys as they are now, for either roll: `sounding`, key -> the colour of the hand playing it
+// (one struck again in a moment lets go first); `pressing`, key -> the finger on it; `hits`, key ->
+// the hand's colour, the keys played on a MIDI keyboard as the song has them, or is about to: their
+// notes are brighter while held.
+let sounding = new Map();
+let pressing = new Map();
+let hits = new Map();
+function readKeys(now, shift) {
+  [sounding, pressing, hits] = [new Map(), new Map(), new Map()];
+  const fingers = fingering()?.notes;
+  const again = new Set();
+  findNote(now, now + Math.max(restrike(), EARLY), (n) => {
+    const k = Math.round(n.pitch + shift);
+    if (n.start > now) {
+      if (played.has(k)) hits.set(k, tone(n));
+      if (n.start <= now + restrike()) again.add(k);
+    } else if (now < n.end) {
+      sounding.set(k, tone(n));
+      if (fingers?.has(n)) pressing.set(k, fingers.get(n));
+    }
+  });
+  for (const k of again) sounding.delete(k), pressing.delete(k);
+  for (const [k, name] of sounding) if (played.has(k)) hits.set(k, name);
+}
 // A key being played takes its hand's colour, the same as its notes; the hovered key is grey.
-const keyLight = (k, sounding) => (hits.has(k) ? colors[hits.get(k)] : played.has(k) ? colors.accent : sounding.has(k) ? colors[sounding.get(k)] : k === hoverKey ? colors["hover-key"] : null);
+const keyLight = (k) => (hits.has(k) ? colors[hits.get(k)] : played.has(k) ? colors.accent : sounding.has(k) ? colors[sounding.get(k)] : k === hoverKey ? colors["hover-key"] : null);
 
 // The vertical piano roll: its notes' layer, then the play head and the
 // keyboard, which lights the keys being played.
@@ -1519,26 +1539,7 @@ function drawRoll(now) {
   c.fillStyle = colors.ink;
   c.fillRect(Math.round(xAt(now)) - 1, 0, 2, h);
   c.restore();
-  const sounding = new Map(); // key → the hand playing it now, whatever part of the song is in view
-  const fingers = fingering()?.notes;
-  pressing = new Map();
-  const again = new Set(); // keys struck again in a moment: they let go first
-  hits = new Map();
-  const near = []; // the notes sounding or about to: the ones a key can hit
-  findNote(now, now + Math.max(restrike(), EARLY), (n) => {
-    const pitch = n.pitch + shift;
-    near.push(n);
-    if (n.start > now) {
-      if (played.has(Math.round(pitch))) hits.set(Math.round(pitch), tone(n));
-      return void (n.start <= now + restrike() && again.add(Math.round(pitch)));
-    }
-    if (now < n.end && pitch >= low - 0.5 && pitch <= high + 0.5) {
-      sounding.set(Math.round(pitch), tone(n));
-      if (fingers?.has(n)) pressing.set(Math.round(pitch), fingers.get(n));
-    }
-  });
-  for (const k of again) sounding.delete(k), pressing.delete(k);
-  for (const [k, name] of sounding) if (played.has(k)) hits.set(k, name);
+  readKeys(now, shift);
   if (hits.size) {
     const pad = row > 6 ? 1 : 0;
     const nh = Math.max(2, row - 2 * pad);
@@ -1546,16 +1547,17 @@ function drawRoll(now) {
     c.beginPath();
     c.rect(KEYS_W + KEYS_GAP, 0, w - KEYS_W - KEYS_GAP, h);
     c.clip();
-    for (const n of near)
+    findNote(now, now + EARLY, (n) => {
       if (hits.has(Math.round(n.pitch + shift)) && now < n.end)
         brighten(c, xAt(n.start), top(n.pitch + shift) + pad, Math.max(3, (n.end - n.start) * st.view.pps), nh, Math.min(4, nh / 2), tone(n));
+    });
     c.restore();
   }
   c.save();
   c.beginPath();
   c.roundRect(0, 0, KEYS_W, h, [14, 0, 0, 14]);
   c.clip();
-  drawKeyboard(c, h, row, top, sounding);
+  drawKeyboard(c, h, row, top);
   c.restore();
 }
 
@@ -1614,7 +1616,7 @@ function drawRollLayer(c, w, h, row, top, shift) {
 
 // The finger on a key being pressed, in the middle of (x, y).
 const fingerSize = (room) => clamp(Math.floor(room * 0.75), 9, 15);
-function writeFinger(c, k, sounding, x, y, room) {
+function writeFinger(c, k, x, y, room) {
   c.save();
   c.fillStyle = colors[sounding.get(k) + "-ink"];
   c.font = `700 ${fingerSize(room)}px system-ui, sans-serif`;
@@ -1629,10 +1631,9 @@ function writeFinger(c, k, sounding, x, y, room) {
 // notes' row. A key being played lights up in its
 // hand's colour, the hovered key too: the whole key, in its own shape.
 const WHITE_AT = { 0: 0, 2: 1, 4: 2, 5: 3, 7: 4, 9: 5, 11: 6 }; // C D E F G A B
-function drawKeyboard(c, h, row, top, sounding) {
+function drawKeyboard(c, h, row, top) {
   const { low, high } = rollRange;
   const blackW = Math.round(KEYS_W * 0.6);
-  const lightOf = (k) => keyLight(k, sounding);
   // Written last, the lowest key first: on thin keys a number that would touch another goes beside it.
   const written = [];
   const fingerOn = (k, x, y, room) => written.push({ k, x, y, room, size: fingerSize(room) });
@@ -1645,7 +1646,7 @@ function drawKeyboard(c, h, row, top, sounding) {
     const white = 12 / 7;
     const bottom = top(k - pc) + row - WHITE_AT[pc] * white * row;
     const upper = bottom - white * row;
-    const lit = lightOf(k);
+    const lit = keyLight(k);
     if (lit) {
       c.fillStyle = lit;
       c.fillRect(0, Math.round(upper), KEYS_W - 1, Math.round(bottom) - Math.round(upper));
@@ -1668,7 +1669,7 @@ function drawKeyboard(c, h, row, top, sounding) {
     c.beginPath();
     c.roundRect(0, top(k) + 0.5, blackW, row - 1, [0, 3, 3, 0]);
     c.fill();
-    const lit = lightOf(k);
+    const lit = keyLight(k);
     if (lit) {
       // Lit inside its dark edge, thinner on a thin key, so it still reads as a black key.
       const edge = Math.min(1.5, row / 6);
@@ -1683,7 +1684,7 @@ function drawKeyboard(c, h, row, top, sounding) {
   written.forEach((one, i) => {
     const free = (x) => written.slice(0, i).every((o) => Math.abs(o.x - x) >= one.size * 0.7 || Math.abs(o.y - one.y) >= one.size * 0.8);
     one.x = [one.x, KEYS_W - 6, blackW + 5].find(free) ?? one.x;
-    writeFinger(c, one.k, sounding, one.x, one.y, one.room);
+    writeFinger(c, one.k, one.x, one.y, one.room);
   });
 }
 
@@ -1752,9 +1753,7 @@ function drawFalling(now) {
   for (const bar of songBars()) if (bar > now && yAt(bar) > 0) c.fillRect(0, Math.round(yAt(bar)), w, 1); // the bars
   const shift = st.followPitch ? semitones() : 0;
   const t1 = now + hit / pps;
-  const sounding = new Map();
-  const fingers = fingering()?.notes;
-  pressing = new Map();
+  readKeys(now, shift);
   c.font = `600 ${clamp(Math.floor(W / 2.6), 8, 11)}px system-ui, sans-serif`;
   c.textBaseline = "bottom";
   c.textAlign = "center";
@@ -1765,19 +1764,9 @@ function drawFalling(now) {
     if (p >= low && p <= high) shown.push(n);
   });
   shown.sort((m, n) => isBlackKey(Math.round(m.pitch + shift)) - isBlackKey(Math.round(n.pitch + shift)));
-  const again = new Set(shown.filter((n) => n.start > now && n.start <= now + restrike()).map((n) => Math.round(n.pitch + shift)));
-  hits = new Map();
-  for (const n of shown) {
-    const k = Math.round(n.pitch + shift);
-    if (played.has(k) && n.start <= now + EARLY) hits.set(k, tone(n));
-  }
   for (const n of shown) {
     const k = Math.round(n.pitch + shift);
     const name = tone(n);
-    if (n.start <= now && !again.has(k)) {
-      sounding.set(k, name);
-      if (fingers?.has(n)) pressing.set(k, fingers.get(n));
-    }
     const r = box(k);
     const x = r.x + 1;
     const nw = Math.max(2, r.w - 2);
@@ -1806,14 +1795,14 @@ function drawFalling(now) {
   for (let k = low; k <= high; k++) {
     if (isBlackKey(k)) continue;
     const r = box(k);
-    const lit = keyLight(k, sounding);
+    const lit = keyLight(k);
     if (lit) {
       c.fillStyle = lit;
       c.fillRect(Math.round(r.x) + 1, keyTop, Math.round(r.x + r.w) - Math.round(r.x) - 1, kh);
     }
     c.fillStyle = "#b9bdc4";
     c.fillRect(Math.round(r.x), keyTop, 1, kh);
-    if (pressing.has(k)) writeFinger(c, k, sounding, r.x + W / 2, h - 12, W);
+    if (pressing.has(k)) writeFinger(c, k, r.x + W / 2, h - 12, W);
     else if (k % 12 === 0 && W >= 14) {
       c.fillStyle = sounding.has(k) ? colors[sounding.get(k) + "-ink"] : "#5b616b";
       c.font = `600 ${clamp(Math.floor(W / 2.4), 8, 11)}px system-ui, sans-serif`;
@@ -1829,13 +1818,13 @@ function drawFalling(now) {
     c.beginPath();
     c.roundRect(r.x, keyTop, r.w, blackH, [0, 0, 3, 3]);
     c.fill();
-    const lit = keyLight(k, sounding);
+    const lit = keyLight(k);
     if (lit) {
       c.fillStyle = lit;
       c.beginPath();
       c.roundRect(r.x + 1, keyTop, r.w - 2, blackH - 1, [0, 0, 2, 2]);
       c.fill();
-      if (pressing.has(k)) writeFinger(c, k, sounding, r.x + r.w / 2, keyTop + blackH - 11, r.w);
+      if (pressing.has(k)) writeFinger(c, k, r.x + r.w / 2, keyTop + blackH - 11, r.w);
     }
   }
   c.restore();

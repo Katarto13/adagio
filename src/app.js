@@ -236,7 +236,11 @@ async function ensureAudio() {
     st.stretch = stretch;
     applyVolume();
     if (st.buffer) await loadIntoStretch();
-  })();
+  })().catch((error) => {
+    st.ctx?.close();
+    st.ready = st.ctx = st.stretch = null; // the next one to need it tries again
+    throw error;
+  });
   return st.ready;
 }
 
@@ -244,10 +248,18 @@ async function ensureAudio() {
 // keeps working through silence while paused, a steady load on the CPU.
 // A short wait first lets the last sounds ring out.
 let sleepTimer = 0;
+// Answers false, once it has said so, when the sound can't be had.
 async function wakeAudio() {
-  await ensureAudio();
+  try {
+    await ensureAudio();
+  } catch (error) {
+    console.warn(error);
+    openPop($("play"), "<p>The sound couldn't be loaded. Check the connection and try again, or reload the page.</p>", () => {});
+    return false;
+  }
   clearTimeout(sleepTimer);
   await st.ctx.resume();
+  return true;
 }
 function idleAudio() {
   clearTimeout(sleepTimer);
@@ -312,9 +324,10 @@ let coming = null; // the play asked for that waits for the audio: a pause meanw
 async function play() {
   if (!st.buffer) return;
   const mine = (coming = {});
-  await wakeAudio();
+  const awake = await wakeAudio();
   if (coming !== mine) return;
   coming = null;
+  if (!awake) return;
   let from = st.pos >= st.duration - 0.05 ? 0 : st.pos;
   if (looping() && (from < st.loop.a || from >= st.loop.b)) from = st.loop.a;
   st.pos = from;
@@ -986,7 +999,7 @@ function letGo(key, now = false) {
 function onMidi({ data }) {
   const [status, a, b] = data;
   const kind = status & 0xf0;
-  if (kind === 0x90 && b > 0) st.ctx?.state === "running" ? strike(a, b) : wakeAudio().then(() => strike(a, b)); // at once when it can
+  if (kind === 0x90 && b > 0) st.ctx?.state === "running" ? strike(a, b) : wakeAudio().then((awake) => awake && strike(a, b)); // at once when it can
   else if (kind === 0x80 || kind === 0x90) letGo(a);
   else if (kind === 0xb0 && a === 64) {
     pedal = b >= 64;
@@ -1022,7 +1035,7 @@ async function listenKeys(on) {
     if (e?.port.state === "disconnected") keyboardGone();
     for (const input of midiAccess?.inputs.values() ?? []) input.onmidimessage = onMidi;
     if (midiAccess?.inputs.size) store.set("keysName", (keysName = keysState()));
-    if (midiAccess?.inputs.size) ensureAudio().then(loadGrand); // ready for the first key; nothing is fetched with no keyboard
+    if (midiAccess?.inputs.size) ensureAudio().then(loadGrand, () => {}); // ready for the first key; nothing is fetched with no keyboard
     tour.refresh();
   };
   bind();
@@ -2176,7 +2189,7 @@ roll.addEventListener("click", (e) => {
 });
 
 async function playKey(key) {
-  await wakeAudio();
+  if (!(await wakeAudio())) return;
   const ctx = st.ctx;
   const now = ctx.currentTime;
   const g = ctx.createGain();
@@ -2579,7 +2592,7 @@ function metroAgain() {
 // only while the metronome is on.
 let metroTimer = 0;
 async function metroToggle() {
-  await wakeAudio();
+  if (!(await wakeAudio())) return;
   const m = st.metro;
   m.on = !m.on;
   m.beat = m.last = 0;

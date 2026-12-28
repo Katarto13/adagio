@@ -15,19 +15,11 @@ const GUITARS = [24, 25, 26, 27, 28, 29, 30, 31]; // General MIDI's programs
 export const isMidi = (bytes) => bytes.length > 14 && bytes[0] === 0x4d && bytes[1] === 0x54 && bytes[2] === 0x68 && bytes[3] === 0x64;
 
 /**
- * The notes of a Standard MIDI File (format 0 or 1), in seconds by its own
- * tempo, sorted by start then pitch. Drums (channel 10) are left out. A
- * note let go with the sustain pedal down rings until the pedal comes up
- * or its key is struck again.
- * @param {Uint8Array} bytes
- * @returns {ScoreNote[]}
- */
-export const parseMidi = (bytes) => readMidi(bytes).notes;
-
-/**
- * A Standard MIDI File's notes (see `parseMidi`) and where its bars start,
- * in seconds, by its time signatures (4/4 where it has none); and how it
- * counts time, for engrave.js: `division` (ticks in a quarter note),
+ * A Standard MIDI File (format 0 or 1): its notes, in seconds by its own
+ * tempo, sorted by start then pitch, and where its bars start, by its time
+ * signatures (4/4 where it has none). Drums (channel 10) are left out. A note
+ * let go with the sustain pedal down rings until the pedal comes up or its key
+ * is struck again. And how it counts time, for engrave.js: `division` (ticks in a quarter note),
  * `meters` (its time signatures) and `bpm` (its first tempo).
  * @param {Uint8Array} bytes
  * @returns {{ notes: ScoreNote[], bars: number[], division: number, meters: { tick: number, beats: number, unit: number }[], bpm: number }}

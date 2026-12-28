@@ -1476,7 +1476,6 @@ const HAND = { L: "left", R: "right" };
 const onGuitar = (n) => partOf(st.own) === "tab" || (partOf(st.own) === "both" && !!n.guitar);
 const tone = (n) => (onGuitar(n) ? "accent" : HAND[n.hand ?? "R"]);
 
-// A key being played takes its hand's colour, the same as its notes; the hovered key is grey.
 // How long before a key is struck again it goes dark, in the song's time:
 // a moment at any speed, so a repeated note is seen as two.
 const restrike = () => 0.07 * st.rate;
@@ -1498,6 +1497,7 @@ function brighten(c, x, y, w, h, r, name) {
   c.restore();
 }
 let pressing = new Map(); // key → the finger on it, of the notes sounding
+// A key being played takes its hand's colour, the same as its notes; the hovered key is grey.
 const keyLight = (k, sounding) => (hits.has(k) ? colors[hits.get(k)] : played.has(k) ? colors.accent : sounding.has(k) ? colors[sounding.get(k)] : k === hoverKey ? colors["hover-key"] : null);
 
 // The vertical piano roll: its notes' layer, then the play head and the
@@ -2400,9 +2400,9 @@ function fingering() {
   }
   return (fingered = { all, sheet, shift, notes, written });
 }
+const hasHands = () => (st.midi || !!(st.score && st.placed)) && partOf(st.own) !== "tab";
 // One hand alone, or both: the other hand's notes aren't shown and, where
 // the notes are the sound, aren't heard.
-const hasHands = () => (st.midi || !!(st.score && st.placed)) && partOf(st.own) !== "tab";
 function setHands(hands) {
   if (hands === st.hands || !hasHands()) return;
   st.hands = hands;
@@ -2926,7 +2926,6 @@ pop.addEventListener("keydown", (e) => {
 const METERS = [2, 3, 4, 6];
 const meterName = (b) => (b === 6 ? "6/8" : b + "/4");
 
-// A row that turns one thing on or off.
 // The release's notes (changelog/<version>.json), read when first asked for.
 let news;
 const HEADINGS = { add: "Added", change: "Changed", fix: "Fixed", remove: "Removed" };

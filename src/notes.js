@@ -2,8 +2,8 @@
 // models/basic-pitch.onnx): cutting a track's 22,050 Hz samples into the
 // windows the model takes, putting its answers back together into one
 // grid of activations (a row per frame, a column per piano key), and
-// finding the notes in that grid. Pure; audio/note-worker.js holds the grid
-// and features/notes.js runs the model in between.
+// finding the notes in that grid. Pure; notes-worker.js holds the grid
+// and runs the model in between.
 //
 // The note finding is ported line for line from the Python original
 // (basic_pitch/note_creation.py: output_to_notes_polyphonic and
@@ -412,15 +412,6 @@ export const minFramesFor = (seconds) => Math.round(seconds * (RATE / FRAME_HOP)
 
 /** Whether MIDI note `pitch` is a black key. @param {number} pitch */
 export const isBlackKey = (pitch) => [1, 3, 6, 8, 10].includes(((Math.round(pitch) % 12) + 12) % 12);
-
-/**
- * A Standard MIDI File (format 0, one track) of `notes` (times in seconds),
- * at 120 BPM with 480 ticks per beat, so a second is 960 ticks; velocity
- * from the amplitude, as the original's MIDI files.
- * @param {Note[]} notes
- * @param {number} [transpose] semitones added to every pitch
- * @returns {Uint8Array}
- */
 
 // The tempo: how often the onsets come round. Slowest and fastest looked
 // for, and the tempo a song most likely has when both a tempo and its

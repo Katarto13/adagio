@@ -1577,10 +1577,11 @@ function drawRollLayer(c, w, h, row, top, shift) {
 }
 
 // The finger on a key being pressed, in the middle of (x, y).
+const fingerSize = (room) => clamp(Math.floor(room * 0.75), 9, 15);
 function writeFinger(c, k, sounding, x, y, room) {
   c.save();
   c.fillStyle = colors[sounding.get(k) + "-ink"];
-  c.font = `700 ${clamp(Math.floor(room * 0.75), 9, 15)}px system-ui, sans-serif`;
+  c.font = `700 ${fingerSize(room)}px system-ui, sans-serif`;
   c.textAlign = "center";
   c.textBaseline = "middle";
   c.fillText(pressing.get(k), x, y + 0.5);
@@ -1596,7 +1597,9 @@ function drawKeyboard(c, h, row, top, sounding) {
   const { low, high } = rollRange;
   const blackW = Math.round(KEYS_W * 0.6);
   const lightOf = (k) => keyLight(k, sounding);
-  const fingerOn = (k, x, y, room) => writeFinger(c, k, sounding, x, y, room);
+  // Written last, the lowest key first: on thin keys a number that would touch another goes beside it.
+  const written = [];
+  const fingerOn = (k, x, y, room) => written.push({ k, x, y, room, size: fingerSize(room) });
   c.fillStyle = "#fbfaf7";
   c.fillRect(0, 0, KEYS_W, h);
   for (let k = low; k <= high; k++) {
@@ -1639,6 +1642,12 @@ function drawKeyboard(c, h, row, top, sounding) {
       if (pressing.has(k)) fingerOn(k, row < 11 ? blackW + 5 : blackW - 8, top(k) + row / 2, row); // beside a key too thin for it
     }
   }
+  written.sort((a, b) => a.k - b.k);
+  written.forEach((one, i) => {
+    const free = (x) => written.slice(0, i).every((o) => Math.abs(o.x - x) >= one.size * 0.7 || Math.abs(o.y - one.y) >= one.size * 0.8);
+    one.x = [one.x, KEYS_W - 6, blackW + 5].find(free) ?? one.x;
+    writeFinger(c, one.k, sounding, one.x, one.y, one.room);
+  });
 }
 
 // The horizontal piano roll: the keyboard along the bottom and the notes

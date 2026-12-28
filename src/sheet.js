@@ -223,12 +223,30 @@ function putFingers(fingers) {
 }
 
 // alphaTab writes the fingers' numbers taller than the space between two lines: a chord's would
-// lie on each other. They are made smaller as each line of music is drawn, and the stems
-// sounding in it coloured: it can be drawn after its notes were lit.
+// lie on each other. They are made smaller as each line of music is drawn, those of two notes
+// side by side in a chord moved apart, and the stems sounding in it coloured: it can be
+// drawn after its notes were lit.
+const APART = 8; // the least between two numbers, one above the other
+function tidyFingers(line) {
+  const columns = new Map(); // the numbers one above the other: { text, y: where it is written, to: where it goes }
+  for (const text of line.querySelectorAll?.("g.at > text") ?? []) {
+    if (!/^[\uED11-\uED15]+$/.test(text.textContent)) continue;
+    const [, x, y] = /translate\(([-\d.]+)[ ,]+([-\d.]+)/.exec(text.parentNode.getAttribute("transform")) ?? [0, 0, 0];
+    const at = Math.round(x);
+    columns.set(at, [...(columns.get(at) ?? []), { text, y: +y, to: +y }]);
+  }
+  for (const column of columns.values()) {
+    column.sort((a, b) => a.y - b.y);
+    for (let pass = 0; pass < 10; pass++)
+      for (let i = 1; i < column.length; i++) {
+        const push = (APART - (column[i].to - column[i - 1].to)) / 2;
+        if (push > 0) (column[i].to += push), (column[i - 1].to -= push);
+      }
+    for (const { text, y, to } of column) text.style.transform = `translateY(calc(-.056em + ${(to - y).toFixed(1)}px)) scale(.7)`;
+  }
+}
 const drawn = new MutationObserver((changes) => {
-  for (const { addedNodes } of changes)
-    for (const node of addedNodes)
-      for (const text of node.querySelectorAll?.("g.at > text") ?? []) if (/^[\uED11-\uED15]+$/.test(text.textContent)) text.style.transform = "translateY(-.056em) scale(.7)";
+  for (const { addedNodes } of changes) for (const node of addedNodes) tidyFingers(node);
   if (shown?.sounding.size) lightStems();
 });
 

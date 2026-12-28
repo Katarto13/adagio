@@ -1,13 +1,14 @@
 # Notes
 - `src/notes.js` ports Basic Pitch's `note_creation.py`; its header lists each deliberate departure.
 - The model's grid is kept in IndexedDB by file SHA-256. Bump the worker's `VERSION` when the model or grid changes; notes and score placing are recomputed from the grid and need no bump.
+- The model runs on one thread (`numThreads`): more need cross-origin isolation, which can block the recordings fetched from other sites.
 - The page sends `recall` first and resamples only on `need`.
 - A score opened with a recording is placed on it (`alignScore`) and replaces the notes found. It is lined up at several speeds: a score faster than the recording lines up seconds off at its own.
 - `poor` ("Poor match"): the share of notes heard can't tell, another song in the same key reaches 85 %; the score must also fit better than played backwards. The companion's own notes, bars and tempo are then shown (user ruling).
 - `st.all` (every note) and `st.notes` (shown) stay sorted by start: `findNote` and `noteAt` rely on it.
 - Tempo order: user's (`st.bpmMine`), file's, placed score's (`placedTempo`), heard (`tempoOf`); a MIDI file played in with no tempo (`untimed`: 120, notes off its ticks' grid) counts as heard, by its notes (`tempoPlayed`); only a heard tempo is folded into 50 to 200 (`heardTempo`), a written or placed one is taken as it is.
-- Hands the file doesn't give (`giveHands`, and the notes heard): `src/hands.js` guesses at once, then for a piano's notes `readHands` has them read by Orfeo's rules and trained model (`src/hands-worker.js`); where that can't load, the guess stays (user ruling).
-- `src/hands-rules.js`, `src/hands-model.js` and `vendor/orfeo-hands.js` are ports of Orfeo's (GPL-3.0-or-later): keep their notices and the list of changes. They give the very hands of Orfeo's TypeScript; the model was trained on those rules' answers, so changing a number in either makes it worse without an error.
-- The model needs the notes sorted by start, then pitch.
-- Fingering (`fingering()` in `src/app.js`; one switch, on by default, wherever a piano is shown, also beside a guitar; user ruling): the score file's numbers always win (`finger`), the rest is suggested by `src/fingering.js` for the keys heard, so again when the pitch changes; never for notes heard in a recording (user rulings). `src/fingering.js` is a port of Orfeo's (GPL-3.0-or-later): keep its notice and list of changes.
-- On the roll the finger is written on the key being pressed, not on the notes (user ruling); on the sheet, beside every note. Off, the sheet still shows the file's own numbers.
+- Hands the file doesn't give: `src/hands.js` guesses at once, then `readHands` has a piano's notes read by Orfeo's rules and model (`src/hands-worker.js`); where that can't load, the guess stays (user ruling).
+- Ports of Orfeo's TypeScript (GPL-3.0-or-later), with its very answers: `src/hands-rules.js`, `src/hands-model.js`, `vendor/orfeo-hands.js`, `src/fingering.js`. Keep each one's notice and list of changes.
+- The hands model was trained on the rules' answers: a number changed in either makes it worse without an error. It needs the notes sorted by start, then pitch.
+- Fingering (`fingering`; user rulings): one switch, on by default, wherever a piano is shown, also beside a guitar; no editor, no hand size. The file's numbers always win, the rest is suggested for the keys heard, never for notes heard in a recording.
+- On the roll the finger is written on the pressed key, never on the notes (user ruling); on the sheet, beside every note. Off, the sheet still shows the file's own.

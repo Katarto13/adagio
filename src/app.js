@@ -168,7 +168,6 @@ const st = {
   clicks: null,
   ready: null,
   buffer: null,
-  mono: null,
   peaks: null, // [min, max] per BLOCK samples of the mono mix
   sampleRate: 44100,
   duration: 0,
@@ -274,8 +273,8 @@ async function loadIntoStretch() {
     audio = await off.startRendering();
   }
   if (st.buffer !== buffer) return; // another song was opened meanwhile
-  const chans = [audio.getChannelData(0), audio.getChannelData(audio.numberOfChannels > 1 ? 1 : 0)];
-  await stretch.addBuffers(chans.map((c) => c.slice()));
+  // (Sending them copies them; one channel plays on both sides.)
+  await stretch.addBuffers(Array.from({ length: Math.min(2, audio.numberOfChannels) }, (_, c) => audio.getChannelData(c)));
 }
 
 const semitones = () => st.semis + st.cents / 100;
@@ -661,6 +660,33 @@ function setStatus(name, meta) {
   $("fname").title = meta ? `${name} · ${meta}` : name;
 }
 
+// The lowest and the highest sample, or 0, of a sound's mono mix from one sample up to another.
+function extremes(sound, from, to) {
+  const left = sound.getChannelData(0);
+  const count = sound.numberOfChannels;
+  const end = Math.min(sound.length, to);
+  let lo = 0;
+  let hi = 0;
+  if (count === 2) {
+    const right = sound.getChannelData(1);
+    for (let i = from; i < end; i++) {
+      const v = (left[i] + right[i]) / 2;
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  } else
+    for (let i = from; i < end; i++) {
+      let v = left[i];
+      if (count > 1) {
+        for (let c = 1; c < count; c++) v += sound.getChannelData(c)[i];
+        v /= count;
+      }
+      if (v < lo) lo = v;
+      if (v > hi) hi = v;
+    }
+  return [lo, hi];
+}
+
 // `notes`: the song's own (it was made from a MIDI file), so none are looked for.
 async function setSong(buffer, name, key, hash = null, notes = null, bars = [], page = null) {
   pause();
@@ -680,27 +706,9 @@ async function setSong(buffer, name, key, hash = null, notes = null, bars = [], 
   st.score = null;
   st.midi = !!notes;
   st.alone = null; // a companion file opened alone: set by its opener
-  // The mono mix, and its peaks per block for the waveform.
-  const n = buffer.length;
-  const mono = new Float32Array(n);
-  for (let c = 0; c < buffer.numberOfChannels; c++) {
-    const ch = buffer.getChannelData(c);
-    for (let i = 0; i < n; i++) mono[i] += ch[i] / buffer.numberOfChannels;
-  }
-  st.mono = mono;
-  const blocks = Math.ceil(n / BLOCK);
-  const peaks = new Float32Array(blocks * 2);
-  for (let b = 0; b < blocks; b++) {
-    let lo = 0;
-    let hi = 0;
-    for (let i = b * BLOCK, e = Math.min(n, i + BLOCK); i < e; i++) {
-      const v = mono[i];
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
-    }
-    peaks[2 * b] = lo;
-    peaks[2 * b + 1] = hi;
-  }
+  // The mono mix's peaks per block, for the waveform.
+  const peaks = new Float32Array(Math.ceil(buffer.length / BLOCK) * 2);
+  for (let i = 0; i < peaks.length; i += 2) [peaks[i], peaks[i + 1]] = extremes(buffer, (i / 2) * BLOCK, (i / 2 + 1) * BLOCK);
   st.peaks = peaks;
   songVersion++;
   // What this song had last time.
@@ -813,23 +821,30 @@ function tones(notes, seconds) {
   const attack = 0.005 * sr;
   const release = 0.05 * sr;
   const fade = Math.exp(Math.log(0.3) / (1.5 * sr)); // to 0.3 of the level in a second and a half
-  for (const { pitch, start, end, ring = end, amplitude } of notes) {
-    const level = amplitude * 0.2;
-    const held = (ring - start) * sr;
+  // Every note of a key is the same sound, cut at its length: each key is worked out once.
+  const lengthOf = ({ start, end, ring = end }) => Math.ceil((ring - start) * sr + release);
+  const longest = new Map();
+  for (const n of notes) longest.set(n.pitch, Math.max(longest.get(n.pitch) ?? 0, lengthOf(n)));
+  const strings = new Map();
+  for (const [pitch, length] of longest) {
+    const string = new Float32Array(Math.min(length, data.length));
     const step = ((440 * 2 ** ((pitch - 69) / 12)) / sr) * 2048;
-    const from = Math.round(start * sr);
-    const count = Math.min(data.length - from, Math.ceil(held + release));
-    let gain = level;
-    let phase = 0;
-    for (let i = 0; i < count; i++) {
+    for (let i = 0, gain = 1, phase = 0; i < string.length; i++) {
       const at = Math.floor(phase);
-      const wave = WAVE[at] + (WAVE[at + 1] - WAVE[at]) * (phase - at);
-      const edge = i < attack ? i / attack : i > held ? Math.max(0, 1 - (i - held) / release) : 1;
-      data[from + i] += wave * gain * edge;
-      if (i < held) gain *= fade;
+      string[i] = (WAVE[at] + (WAVE[at + 1] - WAVE[at]) * (phase - at)) * gain;
+      gain *= fade;
       phase += step;
       if (phase >= 2048) phase -= 2048;
     }
+    strings.set(pitch, string);
+  }
+  for (const n of notes) {
+    const string = strings.get(n.pitch);
+    const level = n.amplitude * 0.2;
+    const from = Math.round(n.start * sr);
+    const count = Math.min(data.length - from, lengthOf(n));
+    const held = lengthOf(n) - release;
+    for (let i = 0; i < count; i++) data[from + i] += string[i] * level * (i < attack ? i / attack : i > held ? 1 - (i - held) / release : 1);
   }
   let peak = 0;
   for (let i = 0; i < data.length; i++) peak = Math.max(peak, Math.abs(data[i]));
@@ -1205,11 +1220,7 @@ function waveColumns(w) {
     } else {
       const s0 = Math.floor(t0 * st.sampleRate);
       const s1 = Math.max(s0 + 1, Math.floor((t0 + 1 / st.view.pps) * st.sampleRate));
-      for (let s = Math.max(0, s0); s < Math.min(st.mono.length, s1); s++) {
-        const v = st.mono[s];
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
+      [lo, hi] = extremes(st.song, Math.max(0, s0), s1);
     }
     if (t0 > st.duration) break;
     los[x] = lo;

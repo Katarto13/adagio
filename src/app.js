@@ -1159,15 +1159,28 @@ function findNote(t0, t1, pick) {
 
 // The view's width: the cards', whichever are shown.
 const viewWidth = () => $("view").clientWidth;
+// What the sideways roll's keyboard covers of it, at its left: the song starts beside it.
+const covered = () => (shows("roll") && st.rollDir === "v" ? KEYS_W + KEYS_GAP : 0);
 const xAt = (t) => (t - st.view.start) * st.view.pps;
 const tAt = (x) => st.view.start + x / st.view.pps;
-const minPps = () => viewWidth() / Math.max(st.duration, 1);
+const minPps = () => (viewWidth() - covered()) / Math.max(st.duration, 1);
 
 function setView(start, pps) {
   const width = viewWidth();
   st.view.pps = clamp(pps, minPps(), 4000);
-  st.view.start = clamp(start, 0, Math.max(0, st.duration - width / st.view.pps));
+  const first = -covered() / st.view.pps;
+  st.view.start = clamp(start, first, Math.max(first, st.duration - width / st.view.pps));
   draw();
+}
+// The keyboard comes or goes: the same part of the song stays in view, beside it.
+let coveredThen = 0;
+function uncover() {
+  const now = covered();
+  if (now === coveredThen) return;
+  const [a, b] = [tAt(coveredThen), tAt(viewWidth())];
+  coveredThen = now;
+  const pps = (viewWidth() - now) / (b - a);
+  setView(a - now / pps, pps);
 }
 
 function zoom(factor, atX = viewWidth() / 2) {
@@ -1176,20 +1189,23 @@ function zoom(factor, atX = viewWidth() / 2) {
   setView(t - atX / pps, pps);
 }
 
-const fitSong = () => setView(0, minPps());
+const fitSong = () => setView(-covered() / minPps(), minPps());
 function fitTo(a, b) {
   const len = b - a;
-  setView(a - len * 0.05, viewWidth() / (len * 1.1));
+  const pps = (viewWidth() - covered()) / (len * 1.1);
+  setView(a - len * 0.05 - covered() / pps, pps);
 }
 const fitLoop = () => loopReady() && fitTo(st.loop.a, st.loop.b);
 
 function keepInView(t, jump = false) {
   const w = viewWidth();
+  const left = covered();
+  const seen = (at) => xAt(at) >= left - 1 && xAt(at) <= w; // (- 1: the song's start is at `left`, give or take a rounding)
   // Looping a passage that is all in view: the view stays still.
-  if (looping() && xAt(st.loop.a) >= 0 && xAt(st.loop.b) <= w) return;
-  const x = xAt(t);
-  if (x < 0 || x > w) setView(jump ? t - (w / st.view.pps) * 0.1 : t, st.view.pps);
-  else if (!jump && x > w * 0.9) setView(t - (w / st.view.pps) * 0.1, st.view.pps);
+  if (looping() && seen(st.loop.a) && seen(st.loop.b)) return;
+  const near = left + (w - left) * 0.1;
+  if (!seen(t)) setView(t - (jump ? near : left) / st.view.pps, st.view.pps);
+  else if (!jump && xAt(t) > w * 0.9) setView(t - near / st.view.pps, st.view.pps);
 }
 
 function tickStep(pps) {
@@ -1262,7 +1278,7 @@ function drawWaveLayer(c, w, h, color) {
   const step = tickStep(st.view.pps);
   c.font = "11px system-ui, sans-serif";
   c.textBaseline = "middle";
-  for (let t = Math.floor(st.view.start / step) * step; t < tAt(w); t += step) {
+  for (let t = Math.max(0, Math.floor(st.view.start / step)) * step; t < tAt(w); t += step) {
     const x = Math.round(xAt(t)) + 0.5;
     c.fillStyle = colors.line;
     c.fillRect(x, 0, 1, RULER);
@@ -1286,7 +1302,7 @@ function drawWaveLayer(c, w, h, color) {
   const { lo, hi, count } = waveColumns(w);
   c.fillStyle = color;
   c.beginPath();
-  for (let x = 0; x < count; x++) c.rect(x, mid - hi[x] * amp, 1, Math.max(1, (hi[x] - lo[x]) * amp));
+  for (let x = Math.max(0, Math.round(xAt(0))); x < count; x++) c.rect(x, mid - hi[x] * amp, 1, Math.max(1, (hi[x] - lo[x]) * amp));
   c.fill();
   drawMarks(c, w, h);
   drawEdges(c, h, xAt);
@@ -1501,11 +1517,9 @@ function drawRoll(now) {
   c.fillStyle = colors.ink;
   c.fillRect(Math.round(xAt(now)) - 1, 0, 2, h);
   c.restore();
-  const sounding = new Map(); // key → the hand playing it now, of the notes in view
+  const sounding = new Map(); // key → the hand playing it now, whatever part of the song is in view
   const fingers = fingering()?.notes;
   pressing = new Map();
-  const t0 = tAt(KEYS_W);
-  const t1 = tAt(w);
   const again = new Set(); // keys struck again in a moment: they let go first
   hits = new Map();
   const near = []; // the notes sounding or about to: the ones a key can hit
@@ -1516,7 +1530,7 @@ function drawRoll(now) {
       if (played.has(Math.round(pitch))) hits.set(Math.round(pitch), tone(n));
       return void (n.start <= now + restrike() && again.add(Math.round(pitch)));
     }
-    if (now < n.end && n.end >= t0 && n.start <= t1 && pitch >= low - 0.5 && pitch <= high + 0.5) {
+    if (now < n.end && pitch >= low - 0.5 && pitch <= high + 0.5) {
       sounding.set(Math.round(pitch), tone(n));
       if (fingers?.has(n)) pressing.set(Math.round(pitch), fingers.get(n));
     }
@@ -2063,7 +2077,7 @@ wave.addEventListener("pointerdown", (e) => {
   const mark = edge ? null : markAt(e);
   // `off`: from the pointer to the edge or mark held, kept along the way. `part`: the block pressed in a lane.
   const held = edge ? st.loop[edge] : mark?.t;
-  drag = { x, t: tAt(x), edge, off: held === undefined ? 0 : xAt(held) - x, mark, part: partAt(e), moved: false, loop: { ...st.loop }, marks: st.marks };
+  drag = { x, t: clamp(tAt(x), 0, st.duration), edge, off: held === undefined ? 0 : xAt(held) - x, mark, part: partAt(e), moved: false, loop: { ...st.loop }, marks: st.marks };
 });
 wave.addEventListener("pointermove", (e) => {
   if (fingerMove(e)) return;
@@ -2710,6 +2724,7 @@ function aboutNotes() {
 }
 
 function renderNotes() {
+  uncover();
   const el = $("notesState");
   const busy = st.notesState === "loading" || st.notesState === "finding";
   const [label, reason, warn] = busy || st.notesState === "idle" ? [] : aboutNotes();

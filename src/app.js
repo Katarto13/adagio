@@ -2249,6 +2249,7 @@ async function findNotes() {
   if (!st.buffer) return;
   stopNotes();
   setNotes([]);
+  st.placed = null;
   st.notesState = "loading";
   st.notesDone = 0;
   renderNotes();
@@ -2265,15 +2266,19 @@ async function findNotes() {
     const samples = (await off.startRendering()).getChannelData(0);
     if (worker === mine) mine.postMessage({ type: "run", samples, options: levelOptions(), hash: st.hash }, [samples.buffer]);
   };
-  mine.onmessage = ({ data }) => {
+  // It could not listen: a companion is shown as it is, as when it is placed badly.
+  const failed = (message) => {
     if (worker !== mine) return;
-    if (data.type === "need") return hear(); // not heard before
-    if (data.type === "error") {
+    console.warn(message);
+    if (st.score) heard({ done: 1, complete: true, score: { poor: true, failed: true } });
+    else {
       st.notesState = "error";
+      if (st.source === "midi") setSource("song");
       renderNotes();
-      console.warn(data.message);
-      return;
     }
+    stopNotes();
+  };
+  const heard = (data) => {
     st.notesDone = data.done;
     if (data.type === "progress") return showProgress();
     st.placed = data.score ?? null;
@@ -2294,11 +2299,13 @@ async function findNotes() {
     tour.refresh();
     if (!data.score) betterHands(data.notes, data.complete);
   };
-  mine.onerror = (e) => {
-    st.notesState = "error";
-    renderNotes();
-    console.warn(e.message);
+  mine.onmessage = ({ data }) => {
+    if (worker !== mine) return;
+    if (data.type === "need") hear(); // not heard before
+    else if (data.type === "error") failed(data.message);
+    else heard(data);
   };
+  mine.onerror = (e) => failed(e.message);
   st.notesState = "finding";
   renderNotes();
   if (st.score) mine.postMessage({ type: "score", notes: st.score.notes, bars: st.score.bars });
@@ -2336,8 +2343,10 @@ let rewriting = 0;
 // `bytes`: the companion's file, to open it as the song if the recording is taken away.
 function setScore(notes, name = "", bars = [], page = null, division = 480, bytes = null, fit = null, bpm = 0) {
   if (notes && !notes.length) return;
+  const failed = st.notesState === "error" || st.placed?.failed;
   st.score = notes && { name, notes, bars, page, division, bytes, fit, bpm };
   st.placed = null;
+  if (failed) return void findNotes(); // it may listen now
   worker?.postMessage({ type: "score", notes, bars });
   if (notes && worker && st.notesState === "found") st.notesState = "finding"; // while it's placed
   renderNotes();
@@ -2713,6 +2722,7 @@ function aboutNotes() {
   if (st.notesState === "error") return ["Listening failed", "The notes could not be looked for in the recording.", true];
   const heard = !st.midi && !st.score; // the notes come from the recording alone
   if (heard && !st.all.length) return ["No notes found", "Try a higher note sensitivity.", true];
+  if (st.score && st.placed?.failed) return ["Listening failed", "The file's notes could not be lined up with the recording: they are shown at the file's own tempo.", true];
   // The score sits badly on the recording: another arrangement or song.
   if (st.score && st.placed?.poor) return ["Poor match with the recording", "The file's notes don't follow the recording: they are shown at the file's own tempo.", true];
   if (heard && !st.bpmSong && !st.bpmMine) return ["No sheet: no tempo found", "Try setting the tempo.", true];

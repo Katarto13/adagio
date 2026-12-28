@@ -28,6 +28,7 @@
 - Loop: A and B go in either order (`setEdge`); with both set, one past the other begins another loop. One end alone is drawn, and is in `st.loop` with the other null: ask `loopReady()` before comparing them.
 - Waveform: the loop's letters are handles as well as its lines (`edgeAt`), before a mark under them; two fingers, on it or on its tools (`.zoom`), zoom and move the view, and the loop and the marks go back to what they were when the first went down.
 - Frames run only while playing or once after a change (`draw` schedules `tick`); seldom-changing layers are cached (`layer`).
+- The waveform and the sideways roll share the view (`xAt`), whose left the roll's keyboard covers (`covered`): the song starts beside it, so `st.view.start` can be below 0.
 - The roll's range (`fitRoll`) holds every note of a file (user ruling); strays are left out only among notes heard in a recording.
 - A key goes dark `restrike()` before it is struck again.
 - `vendor/LibreBodoni-Italic.woff2` holds only the letters of "adagio".

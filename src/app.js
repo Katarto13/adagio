@@ -901,6 +901,7 @@ const played = new Map();
 let midiAccess = null;
 let pedal = false;
 const pedalled = new Set(); // keys let go while the pedal is down
+const waiting = new Set(); // keys held whose sound waits for the audio
 let cycle = null; // one period of WAVE, looped at the note's rate
 
 // A grand piano for the keys played: the Salamander Grand Piano's recordings (a Yamaha C5,
@@ -999,9 +1000,14 @@ function letGo(key, now = false) {
 function onMidi({ data }) {
   const [status, a, b] = data;
   const kind = status & 0xf0;
-  if (kind === 0x90 && b > 0) st.ctx?.state === "running" ? strike(a, b) : wakeAudio().then((awake) => awake && strike(a, b)); // at once when it can
-  else if (kind === 0x80 || kind === 0x90) letGo(a);
-  else if (kind === 0xb0 && a === 64) {
+  if (kind === 0x90 && b > 0) {
+    if (st.ctx?.state === "running") return strike(a, b); // at once when it can
+    waiting.add(a);
+    wakeAudio().then((awake) => waiting.delete(a) && awake && strike(a, b)); // unless it is let go first
+  } else if (kind === 0x80 || kind === 0x90) {
+    waiting.delete(a);
+    letGo(a);
+  } else if (kind === 0xb0 && a === 64) {
     pedal = b >= 64;
     if (!pedal) for (const key of [...pedalled]) letGo(key);
   }
@@ -1014,6 +1020,7 @@ let keysName = store.get("keysName", ""); // the keyboard last heard: named in t
 // more, and the context it kept awake may sleep.
 function keyboardGone() {
   pedal = false;
+  waiting.clear();
   for (const key of [...played.keys()]) letGo(key, true);
   idleAudio();
 }

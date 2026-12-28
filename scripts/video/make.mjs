@@ -25,6 +25,7 @@ const TYPES = { ".html": "text/html", ".js": "text/javascript", ".mjs": "text/ja
 // Added to src/app.js as it is served, never on disk: the place in the song is the one
 // video.html sets, and what it needs of the app is on `__app`.
 const HANDLE = `
+import { hits } from "./views.js";
 window.__app = {
   st, setPart, render, renderPlay, renderNotes, xAt, fallGeometry, setHands, showMarks, played,
   get hits() { return hits; },

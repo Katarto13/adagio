@@ -27,7 +27,7 @@ node scripts/video/make.mjs stills 1 16.5
 
 - `timeline.json`: when each scene starts, and which part of the song plays when, at what speed and pitch. Times are in seconds.
 - `video.html`: the scenes, with their titles, camera and what they do in the app.
-- `make.mjs`: serves the app with a handle on it, slows the music with the app's own library, films and encodes. The handle uses names of `src/app.js`: when one is renamed there, rename it here.
+- `make.mjs`: serves the app with a handle on it, slows the music with the app's own library, films and encodes. The handle uses names of `src/app.js` and `src/views.js`: when one is renamed there, rename it here.
 - `mix.py`: puts the music together.
 
 ## Publish it

@@ -7,6 +7,6 @@ Page files at the root; own code in `src/`; third-party code is linked, not kept
 - touching `src/notes*.js`, `src/hands*.js`, `src/fingering.js`, `src/score.js`, tempo: [notes](notes.md)
 - touching `src/sheet.js`, `src/engrave.js`, `src/frets.js`, `#sheet`, `#part`: [sheet](sheet.md)
 - touching `src/marks.js`, `st.marks`, `songBars`, `#marks`: [marks](marks.md)
-- touching `index.html`, `src/tour.js`, the canvases, the dock, the menu: [ui](ui.md)
+- touching `index.html`, `src/tour.js`, the canvases (`src/views.js`), the dock, the menu: [ui](ui.md)
 - touching `src/backup.js` or anything saved, exported or cached: [storage](storage.md)
-- touching `scripts/video/`, or renaming in `src/app.js` or `index.html` what it films: [video](video.md)
+- touching `scripts/video/`, or renaming in `src/app.js`, `src/views.js` or `index.html` what it films: [video](video.md)

@@ -4,8 +4,8 @@
 // halo on the one to press or a line along the drag, and says so once it is done. The
 // card tells another way, and does it for who asks.
 // The page (app.js) sets the song for every stop (`scene`), so nothing has to be done to go on.
-const $ = (id) => document.getElementById(id);
-const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+import { $, clamp } from "./util.js";
+
 const shown = (selector) => [...document.querySelectorAll(selector)].find((el) => el.getClientRects().length);
 const MARGIN = 8; // between the card and the window's edges
 const SPLASH = 1200; // ms the splash stays at least, not to flash by

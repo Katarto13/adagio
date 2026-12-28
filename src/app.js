@@ -1900,10 +1900,10 @@ function tick() {
     if (ghost) playGhost(now);
     drawWave(now);
     drawRoll(now);
-    if (sheetOn()) sheets.moveCursor(noteAt(now)?.tick ?? null, st.hands);
     drawOver(now);
+    if (sheetOn()) sheets.moveCursor(noteAt(now)?.tick ?? null, st.hands); // after the canvases have read their sizes
   }
-  // The page's text last, after the canvases have read their sizes.
+  // The page's text last, for the same reason.
   const time = fmt(now);
   if (nowText.textContent !== time) nowText.textContent = time;
   showPart(now);

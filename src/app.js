@@ -432,8 +432,8 @@ async function openMenu() {
   });
 }
 
-// Score files (sheet music, tablature): read by sheet.js, loaded with the
-// first one. Their notes then go the way a MIDI file's do.
+// Score files (sheet music, tablature): read by sheet.js, asked for at
+// start. Their notes then go the way a MIDI file's do.
 const SHEET = /\.(musicxml|mxl|xml|gp|gp3|gp4|gp5|gpx)$/i;
 let sheets = null;
 const loadSheets = async () =>
@@ -3524,6 +3524,7 @@ readColors();
 render();
 renderPlay();
 // The last song opened, else the demo, with the splash and the tour on a first visit.
+loadSheets().catch(() => {}); // nearly every song has a sheet: asked for while the song is
 busy("Loading\u2026", async () => {
   const [last] = await recentSongs();
   if (last) store.set("welcomed", true);

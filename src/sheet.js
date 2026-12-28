@@ -1,12 +1,16 @@
 // Sheet music and tablature for a song: a score file (MusicXML, Guitar Pro)
 // read and drawn by alphaTab. The app loads this file, and alphaTab with
-// it, only when such a file is opened. alphaTab reads and draws; the notes
+// it, beside the first song. alphaTab reads and draws; the notes
 // go to the app as a MIDI file's would (score.js), so they are placed on a
 // recording, played and looped like any MIDI file's, and the app says where
 // the song is, to colour its notes.
 
 import { finger, TOP } from "./frets.js";
 import * as alphaTab from "https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/alphaTab.min.mjs";
+
+// The music's font, asked for at once: alphaTab would only with the first score, and draws nothing before.
+const BRAVURA = "https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/font/Bravura.woff2";
+document.head.append(Object.assign(document.createElement("link"), { rel: "preload", as: "font", type: "font/woff2", crossOrigin: "", href: BRAVURA }));
 
 // `look`: the app's colours, as CSS "rgb(r, g, b)", to draw the score in:
 // { ink, muted }. Its text is set in the app's own font.
@@ -29,7 +33,7 @@ const settings = (look) => {
   s.core.includeNoteBounds = true; // where each note head is, to light the ones sounding
   s.core.useWorkers = false; // drawn here: a score is a few pages
   s.core.enableLazyLoading = true; // only the lines in view are drawn; all are laid out, so every beat has its place
-  s.core.smuflFontSources = new Map([[alphaTab.FontFileFormat.Woff2, "https://cdn.jsdelivr.net/npm/@coderline/alphatab@1.9.0/dist/font/Bravura.woff2"]]);
+  s.core.smuflFontSources = new Map([[alphaTab.FontFileFormat.Woff2, BRAVURA]]);
   s.player.playerMode = alphaTab.PlayerMode.Disabled; // the app plays
   return s;
 };

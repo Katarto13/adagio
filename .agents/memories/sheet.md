@@ -1,6 +1,6 @@
 # Sheet
 - Demo (`openDemo`): `demo/canon.musicxml`, piano and guitar; the piano is written down from Lee Galloway's recording (Wikimedia Commons, CC BY-SA 3.0, credit required, downloaded and never in the repo), the guitar part is ours and not in the recording. It opens beside the recording, or alone when that can't be fetched. Never kept among the recent songs.
-- alphaTab only reads and draws, loaded on first use; its MIDI file of the score goes through `companion` like any MIDI file.
+- alphaTab only reads and draws, asked for at start beside the song (nearly every song has a sheet; waiting for it made the first one late); its MIDI file of the score goes through `companion` like any MIDI file.
 - `moveCursor(tick)` takes the MIDI file's ticks; alphaTab counts 960 a quarter note (`scale`, `slack`).
 - `#sheet` shows one line, or with the roll hidden, in the roll's room, also the next ones that fit whole, the one playing on top: `showRow` hides every other line's element. With one line its height is one for the whole song, the upper staff at one level (`steady`), so nothing moves from line to line (user ruling).
 - Key: the sheet shows the key heard (user ruling), the pitch in whole semitones plus `st.placed.shift` (`transpose` changes alphaTab's read score in place and keeps what the file says in `written`; at 0 all is as written). Tablature keeps its strings when every fret fits, else `finger` fingers it again in the staff's own tuning; notes under the lowest string go up an octave, ones no hand can hold are left out.
